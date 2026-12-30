@@ -15,7 +15,7 @@ import type { PipelineStage, StageUsageRecord } from "@/types";
 let cachedClient: GoogleGenAI | null = null;
 
 export function getGeminiModelName(): string {
-  return process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  return process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 }
 
 function getGeminiClient(): GoogleGenAI {
