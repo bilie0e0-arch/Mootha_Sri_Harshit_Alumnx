@@ -10,6 +10,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { runChatPipeline } from "@/lib/agent/pipeline";
+import { getSessionUser } from "@/lib/auth";
 import { searchJobsByKeywordMcp } from "@/lib/mcp/alumnxClient";
 import {
   checkVisitorRateLimit,
@@ -22,13 +23,17 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const ChatRequestSchema = z.object({
-  visitorId: z.string().min(3).max(120),
   conversationId: z.string().uuid().optional(),
   message: z.string().trim().min(1).max(2000),
 });
 
 export async function POST(req: Request) {
   try {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+
     const body = await req.json();
     const parsed = ChatRequestSchema.safeParse(body);
 
@@ -39,7 +44,8 @@ export async function POST(req: Request) {
       );
     }
 
-    const { visitorId, message } = parsed.data;
+    const visitorId = user.id;
+    const { message } = parsed.data;
     let { conversationId } = parsed.data;
 
     // Protect free Gemini API credits from sudden burst spam

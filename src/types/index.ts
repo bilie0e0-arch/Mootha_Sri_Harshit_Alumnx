@@ -4,6 +4,15 @@
  * database layer, API routes, and UI components.
  */
 
+export type UserRole = "user" | "admin";
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+}
+
 // The 5 fixed question categories shown on the Scope 3 Analytics Dashboard
 export type QuestionCategory =
   | "Programs & Courses"

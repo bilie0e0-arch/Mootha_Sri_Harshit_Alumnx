@@ -10,6 +10,7 @@
  */
 
 import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import type { QuestionCategory } from "@/types";
 
@@ -25,6 +26,18 @@ const ALL_CATEGORIES: QuestionCategory[] = [
 
 export async function GET(req: Request) {
   try {
+    // Only authenticated Alumnx Admin users can view cross-user analytics
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+    }
+    if (user.role !== "admin") {
+      return NextResponse.json(
+        { error: "Admin access only. Regular users cannot view organization analytics." },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const daysParam = Number(searchParams.get("days") ?? "30");
     const days = Number.isFinite(daysParam) && daysParam > 0 ? daysParam : 30;

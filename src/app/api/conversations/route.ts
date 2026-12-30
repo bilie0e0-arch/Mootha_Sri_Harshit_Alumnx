@@ -1,24 +1,26 @@
 /**
  * What this file does:
- * Lets the WhatsApp sidebar load all past conversations for a visitor across sessions
- * (GET /api/conversations?visitorId=...) or load full message history for one thread
- * (GET /api/conversations?visitorId=...&conversationId=...).
+ * Lets the WhatsApp sidebar load all past conversations belonging ONLY to the
+ * currently signed-in user (GET /api/conversations) or load one thread's messages
+ * (GET /api/conversations?conversationId=...).
  */
 
 import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 
 export async function GET(req: Request) {
   try {
-    const { searchParams } = new URL(req.url);
-    const visitorId = searchParams.get("visitorId");
-    const conversationId = searchParams.get("conversationId");
-
-    if (!visitorId) {
-      return NextResponse.json({ error: "visitorId is required." }, { status: 400 });
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
     }
+
+    const { searchParams } = new URL(req.url);
+    const visitorId = user.id;
+    const conversationId = searchParams.get("conversationId");
 
     const supabase = getSupabaseAdmin();
 

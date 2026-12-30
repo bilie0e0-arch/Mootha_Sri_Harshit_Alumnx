@@ -1,14 +1,25 @@
 -- =============================================================================
 -- What this file does:
--- Creates the 4 PostgreSQL tables in Supabase needed for our entire application:
---   1. conversations  -> Stores each chat thread, active resume/context, and cost totals
---   2. messages       -> Stores chat bubbles, job cards, human clicks, and AI mood guesses
---   3. llm_usage_logs -> Stores exact input/output tokens and USD cost for every AI stage
---   4. rate_limits    -> Simple abuse guard so public traffic cannot drain API credits
+-- Creates the PostgreSQL tables in Supabase needed for our entire application:
+--   1. app_users      -> Stores individual user & admin profiles with hashed passwords
+--   2. conversations  -> Stores each chat thread, active resume/context, and cost totals
+--   3. messages       -> Stores chat bubbles, job cards, human clicks, and AI mood guesses
+--   4. llm_usage_logs -> Stores exact input/output tokens and USD cost for every AI stage
+--   5. rate_limits    -> Simple abuse guard so public traffic cannot drain API credits
 -- =============================================================================
 
 -- Enable UUID generation if not already active in Supabase
 create extension if not exists "pgcrypto";
+
+-- 0. User & Admin profiles (keeps each person's chat history private and protects /analytics)
+create table if not exists app_users (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  email text unique not null,
+  password_hash text not null,
+  role text not null default 'user' check (role in ('user', 'admin')),
+  created_at timestamptz not null default now()
+);
 
 -- 1. Conversations table (remembers sessions across page reloads and return visits)
 create table if not exists conversations (

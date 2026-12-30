@@ -8,6 +8,7 @@
  */
 
 import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
 import { searchJobsByKeywordMcp, searchJobsByResumeMcp, type RawPortalJob } from "@/lib/mcp/alumnxClient";
 import { parseResumeBuffer } from "@/lib/resume/parser";
 import { rankJobsForProfile } from "@/lib/resume/ranker";
@@ -23,15 +24,16 @@ export const maxDuration = 60;
 
 export async function POST(req: Request) {
   try {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+
     const formData = await req.formData();
-    const visitorId = String(formData.get("visitorId") ?? "").trim();
+    const visitorId = user.id;
     const rawConversationId = formData.get("conversationId");
     let conversationId = rawConversationId ? String(rawConversationId).trim() : undefined;
     const file = formData.get("file");
-
-    if (!visitorId || visitorId.length < 3) {
-      return NextResponse.json({ error: "Valid visitorId is required." }, { status: 400 });
-    }
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "Please attach a PDF or Word (.docx) resume." }, { status: 400 });

@@ -52,6 +52,8 @@ See [docs/architecture.md](docs/architecture.md) for the full Mermaid flowchart.
 * **Gemini Native PDF Input + Mammoth DOCX:** Reading PDFs directly via Gemini avoids `pdfjs-dist` serverless worker crashes on Vercel while capturing exact extraction token costs.
 * **Supabase PostgreSQL via HTTPS REST:** Avoids serverless TCP connection-pool limits and persists cross-session chats, stage-wise cost logs, and feedback cleanly.
 
+* **Role-Based Access (`user` vs. `admin`):** Regular learners sign in (or click **Continue as Demo Student**) to keep their conversation history and resume matches private across sessions and devices, while the `/analytics` dashboard is restricted server-side to **Alumnx Admin** accounts.
+
 ---
 
 ## 4. Folder Structure
@@ -113,6 +115,9 @@ See [docs/architecture.md](docs/architecture.md) for the full Mermaid flowchart.
      ALUMNX_MCP_URL=https://api.alumnx.com/mcp/...
      SUPABASE_URL=https://your-project.supabase.co
      SUPABASE_SERVICE_ROLE_KEY=...
+     AUTH_SECRET=change_this_to_a_long_random_secret_string
+     ADMIN_EMAIL=admin@alumnx.com
+     ADMIN_PASSWORD=choose_a_strong_admin_password_here
      ```
 
 4. **Run the 45-question Knowledge Base evaluation suite:**

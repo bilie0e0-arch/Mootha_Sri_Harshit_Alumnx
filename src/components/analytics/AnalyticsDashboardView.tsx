@@ -17,6 +17,7 @@ import {
   ArrowLeft,
   Coins,
   Cpu,
+  Lock,
   MessageSquare,
   MessagesSquare,
   RefreshCw,
@@ -77,13 +78,20 @@ export function AnalyticsDashboardView() {
   const [data, setData] = useState<AnalyticsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [accessDenied, setAccessDenied] = useState(false);
 
   const fetchAnalytics = useCallback(async (selectedDays: number) => {
     setLoading(true);
     setError(null);
+    setAccessDenied(false);
     try {
       const res = await fetch(`/api/analytics?days=${selectedDays}`);
       const json = await res.json();
+      if (res.status === 401 || res.status === 403) {
+        setAccessDenied(true);
+        setData(null);
+        return;
+      }
       if (!res.ok) throw new Error(json.error || "Could not load analytics.");
       setData(json as AnalyticsPayload);
     } catch (err) {
@@ -143,11 +151,32 @@ export function AnalyticsDashboardView() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 p-6">
-        {error && (
+        {accessDenied ? (
+          <div className="mx-auto max-w-md rounded-2xl bg-white p-8 text-center shadow-xs ring-1 ring-slate-200">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+              <Lock className="h-6 w-6" />
+            </div>
+            <h2 className="mt-4 text-base font-semibold text-slate-900">
+              Alumnx Admin Access Required
+            </h2>
+            <p className="mt-2 text-xs text-slate-600">
+              The Agent Analytics Dashboard contains cross-user conversation logs and cost metrics,
+              and is restricted to Alumnx team Admin accounts.
+            </p>
+            <div className="mt-5 flex justify-center gap-2">
+              <Link
+                href="/"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                Go to Sign In / Chat
+              </Link>
+            </div>
+          </div>
+        ) : error ? (
           <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
             {error}
           </div>
-        )}
+        ) : null}
 
         {loading && !data ? (
           <div className="rounded-xl bg-white p-10 text-center text-sm text-slate-500 shadow-xs">

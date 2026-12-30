@@ -11,12 +11,12 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getSessionUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 
 const FeedbackSchema = z.object({
-  visitorId: z.string().min(3),
   conversationId: z.string().uuid(),
   messageId: z.string().uuid(),
   feedback: z.enum(["happy", "neutral", "not_happy"]),
@@ -24,6 +24,11 @@ const FeedbackSchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+
     const body = await req.json();
     const parsed = FeedbackSchema.safeParse(body);
 
@@ -31,7 +36,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid feedback payload." }, { status: 400 });
     }
 
-    const { visitorId, conversationId, messageId, feedback } = parsed.data;
+    const visitorId = user.id;
+    const { conversationId, messageId, feedback } = parsed.data;
     const supabase = getSupabaseAdmin();
 
     // Confirm this conversation belongs to the requesting visitor

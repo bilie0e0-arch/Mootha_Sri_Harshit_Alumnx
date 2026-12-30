@@ -2,8 +2,9 @@
 
 /**
  * What this file does:
- * Main WhatsApp-style interactive chat client coordinating:
- *   - Persistent visitor ID & cross-session conversation loading
+ * Main WhatsApp-style interactive chat workspace coordinating:
+ *   - Session authentication (shows AuthScreen until user signs in)
+ *   - Private cross-session conversation loading from Supabase
  *   - Optimistic user message bubbles & typing indicator
  *   - PDF / Word (.docx) resume uploads (<= 4 MB)
  *   - Conversation-level token & USD cost display in the header
@@ -13,11 +14,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, BarChart3, Paperclip, Send } from "lucide-react";
+import { AuthScreen } from "@/components/auth/AuthScreen";
 import { ChatSidebar } from "@/components/chat/ChatSidebar";
 import { MessageBubble } from "@/components/chat/MessageBubble";
-import type { ChatMessageRecord, ConversationRecord, SentimentValue } from "@/types";
+import type { AuthUser, ChatMessageRecord, ConversationRecord, SentimentValue } from "@/types";
 
-const VISITOR_STORAGE_KEY = "alumnx_fde_visitor_id";
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 const STARTER_PROMPTS = [
@@ -27,16 +28,10 @@ const STARTER_PROMPTS = [
   "Can you review my resume and suggest matching jobs?",
 ];
 
-function getOrCreateVisitorId(): string {
-  const existing = window.localStorage.getItem(VISITOR_STORAGE_KEY);
-  if (existing && existing.length >= 3) return existing;
-  const fresh = `visitor-${crypto.randomUUID().slice(0, 8)}`;
-  window.localStorage.setItem(VISITOR_STORAGE_KEY, fresh);
-  return fresh;
-}
-
 export function WhatsAppWorkspace() {
-  const [visitorId, setVisitorId] = useState<string>("");
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
+
   const [conversations, setConversations] = useState<ConversationRecord[]>([]);
   const [activeConversation, setActiveConversation] = useState<ConversationRecord | null>(null);
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
@@ -49,18 +44,16 @@ export function WhatsAppWorkspace() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const loadConversationsList = useCallback(async (vId: string) => {
-    const res = await fetch(`/api/conversations?visitorId=${encodeURIComponent(vId)}`);
+  const loadConversationsList = useCallback(async () => {
+    const res = await fetch("/api/conversations");
     if (!res.ok) return;
     const data = (await res.json()) as { conversations: ConversationRecord[] };
     setConversations(data.conversations ?? []);
   }, []);
 
-  const loadSingleConversation = useCallback(async (vId: string, convId: string) => {
+  const loadSingleConversation = useCallback(async (convId: string) => {
     setErrorBanner(null);
-    const res = await fetch(
-      `/api/conversations?visitorId=${encodeURIComponent(vId)}&conversationId=${encodeURIComponent(convId)}`
-    );
+    const res = await fetch(`/api/conversations?conversationId=${encodeURIComponent(convId)}`);
     if (!res.ok) return;
     const data = (await res.json()) as {
       conversation: ConversationRecord;
@@ -79,14 +72,37 @@ export function WhatsAppWorkspace() {
         year: "numeric",
       })
     );
-    const vId = getOrCreateVisitorId();
-    setVisitorId(vId);
-    loadConversationsList(vId);
+
+    fetch("/api/auth/me")
+      .then((res) => res.json())
+      .then((data: { user: AuthUser | null }) => {
+        if (data.user) {
+          setAuthUser(data.user);
+          loadConversationsList();
+        }
+      })
+      .finally(() => setAuthChecking(false));
   }, [loadConversationsList]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isSending]);
+
+  const handleAuthenticated = (user: AuthUser) => {
+    setAuthUser(user);
+    setActiveConversation(null);
+    setMessages([]);
+    setErrorBanner(null);
+    loadConversationsList();
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setAuthUser(null);
+    setConversations([]);
+    setActiveConversation(null);
+    setMessages([]);
+  };
 
   const handleNewChat = () => {
     setActiveConversation(null);
@@ -95,22 +111,13 @@ export function WhatsAppWorkspace() {
     setMobileShowSidebar(false);
   };
 
-  const handleSwitchVisitor = (newId: string) => {
-    window.localStorage.setItem(VISITOR_STORAGE_KEY, newId);
-    setVisitorId(newId);
-    setActiveConversation(null);
-    setMessages([]);
-    loadConversationsList(newId);
-  };
-
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? inputText).trim();
-    if (!text || !visitorId || isSending) return;
+    if (!text || !authUser || isSending) return;
 
     setErrorBanner(null);
     if (!textOverride) setInputText("");
 
-    // Show user message immediately so the WhatsApp UI feels snappy
     const optimisticUserMsg: ChatMessageRecord = {
       id: `temp-${Date.now()}`,
       conversation_id: activeConversation?.id ?? "pending",
@@ -133,7 +140,6 @@ export function WhatsAppWorkspace() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          visitorId,
           conversationId: activeConversation?.id,
           message: text,
         }),
@@ -150,7 +156,7 @@ export function WhatsAppWorkspace() {
         data.userMessage,
         data.assistantMessage,
       ]);
-      loadConversationsList(visitorId);
+      loadConversationsList();
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== optimisticUserMsg.id));
       setErrorBanner(err instanceof Error ? err.message : "Could not send message.");
@@ -160,7 +166,7 @@ export function WhatsAppWorkspace() {
   };
 
   const handleResumeUpload = async (file: File) => {
-    if (!visitorId || isSending) return;
+    if (!authUser || isSending) return;
     setErrorBanner(null);
 
     const lower = file.name.toLowerCase();
@@ -193,7 +199,6 @@ export function WhatsAppWorkspace() {
 
     try {
       const formData = new FormData();
-      formData.append("visitorId", visitorId);
       if (activeConversation?.id) {
         formData.append("conversationId", activeConversation.id);
       }
@@ -215,7 +220,7 @@ export function WhatsAppWorkspace() {
         data.userMessage,
         data.assistantMessage,
       ]);
-      loadConversationsList(visitorId);
+      loadConversationsList();
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== optimisticUploadMsg.id));
       setErrorBanner(err instanceof Error ? err.message : "Resume upload failed.");
@@ -225,9 +230,8 @@ export function WhatsAppWorkspace() {
   };
 
   const handleFeedback = async (messageId: string, feedback: SentimentValue) => {
-    if (!activeConversation || !visitorId) return;
+    if (!activeConversation || !authUser) return;
 
-    // Optimistic UI update
     setMessages((prev) =>
       prev.map((m) => (m.id === messageId ? { ...m, human_feedback: feedback } : m))
     );
@@ -237,17 +241,28 @@ export function WhatsAppWorkspace() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          visitorId,
           conversationId: activeConversation.id,
           messageId,
           feedback,
         }),
       });
-      loadConversationsList(visitorId);
+      loadConversationsList();
     } catch {
       // Ignore quietly; server errors won't crash chat flow
     }
   };
+
+  if (authChecking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f0f2f5] text-sm text-gray-500">
+        Loading workspace...
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+  }
 
   const convTotalTokens =
     (activeConversation?.total_input_tokens ?? 0) +
@@ -256,23 +271,20 @@ export function WhatsAppWorkspace() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#f0f2f5]">
-      {/* Desktop sidebar + mobile drawer */}
       <div className={`${mobileShowSidebar ? "flex w-full" : "hidden md:flex"}`}>
         <ChatSidebar
+          user={authUser}
           conversations={conversations}
           activeConversationId={activeConversation?.id ?? null}
-          visitorId={visitorId}
-          onSelectConversation={(id) => loadSingleConversation(visitorId, id)}
+          onSelectConversation={(id) => loadSingleConversation(id)}
           onNewChat={handleNewChat}
-          onSwitchVisitor={handleSwitchVisitor}
+          onLogout={handleLogout}
         />
       </div>
 
-      {/* Main WhatsApp Chat Column */}
       <section
         className={`flex flex-1 flex-col ${mobileShowSidebar ? "hidden md:flex" : "flex"}`}
       >
-        {/* Chat Header */}
         <header className="flex items-center justify-between bg-[#075e54] px-4 py-3 text-white shadow-sm">
           <div className="flex items-center gap-3">
             <button
@@ -295,23 +307,23 @@ export function WhatsAppWorkspace() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Conversation-level token & cost pill */}
             {activeConversation && (
               <div className="hidden rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium sm:block">
                 Chat total: {convTotalTokens.toLocaleString()} tok &middot; ${convCost.toFixed(5)}
               </div>
             )}
-            <Link
-              href="/analytics"
-              className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/25 md:hidden"
-            >
-              <BarChart3 className="h-3.5 w-3.5" />
-              Stats
-            </Link>
+            {authUser.role === "admin" && (
+              <Link
+                href="/analytics"
+                className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/25 md:hidden"
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                Stats
+              </Link>
+            )}
           </div>
         </header>
 
-        {/* Scrollable Chat History Canvas */}
         <div className="whatsapp-wallpaper flex-1 overflow-y-auto px-4 py-4 sm:px-8">
           <div className="mx-auto flex max-w-3xl flex-col gap-3">
             {todayLabel && (
@@ -323,7 +335,7 @@ export function WhatsAppWorkspace() {
             {messages.length === 0 && (
               <div className="mx-auto my-6 max-w-md rounded-xl bg-white/95 p-5 text-center shadow-sm">
                 <p className="text-sm font-semibold text-gray-900">
-                  Welcome to Alumnx AI Labs Assistant
+                  Hi {authUser.name}, welcome to Alumnx AI Labs!
                 </p>
                 <p className="mt-1 text-xs text-gray-600">
                   Ask about our AI FDE Accelerator, curriculum, fees, or upload your PDF/Word
@@ -360,14 +372,12 @@ export function WhatsAppWorkspace() {
           </div>
         </div>
 
-        {/* Inline Error Notice */}
         {errorBanner && (
           <div className="bg-rose-50 px-4 py-2 text-center text-xs font-medium text-rose-700">
             {errorBanner}
           </div>
         )}
 
-        {/* Bottom Composer Bar */}
         <footer className="flex items-center gap-2 bg-[#f0f2f5] px-3 py-2.5 sm:px-5">
           <input
             ref={fileInputRef}
