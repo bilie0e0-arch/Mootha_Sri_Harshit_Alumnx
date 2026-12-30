@@ -11,6 +11,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { runChatPipeline } from "@/lib/agent/pipeline";
 import { getSessionUser } from "@/lib/auth";
+import { buildCacheKey, getCachedPayload, setCachedPayload } from "@/lib/cache";
 import { searchJobsByKeywordMcp } from "@/lib/mcp/alumnxClient";
 import {
   checkVisitorRateLimit,
@@ -111,29 +112,87 @@ export async function POST(req: Request) {
       lastAssistantMsg && !lastAssistantMsg.human_feedback && !lastAssistantMsg.ai_sentiment
     );
 
-    // 3. Run the 4-stage pipeline (with optional live MCP keyword search for job queries)
-    const result = await runChatPipeline({
-      userMessage: message,
-      recentHistory,
-      activeEntities: conversation.active_entities ?? [],
-      activeResumeProfile: conversation.active_resume_profile ?? null,
-      evaluatePriorSentiment: needsPriorSentiment,
-      optionalJobSearch: async (keyword: string): Promise<RankedJobCard[]> => {
-        if (!process.env.ALUMNX_MCP_URL) return [];
-        const raw = await searchJobsByKeywordMcp(keyword);
-        return raw.slice(0, 5).map((j) => ({
-          id: j.id,
-          title: j.title,
-          company: j.company,
-          location: j.location,
-          url: j.url,
-          matchScore: 85,
-          matchedSkills: j.skills.slice(0, 4),
-          missingSkills: [],
-          reason: j.description ? j.description.slice(0, 140) : `Found for "${keyword}".`,
-        }));
-      },
-    });
+    // 3. Check 24-hour FAQ cache for clean first-turn KB questions (0 tokens, <100ms)
+    const canUseFaqCache = priorMessages.length === 0 && !conversation.active_resume_profile;
+    const faqCacheKey = canUseFaqCache ? buildCacheKey("kb_faq", message) : null;
+
+    interface CachedFaqEntry {
+      replyText: string;
+      category: string;
+      intent: string;
+      entities: string[];
+      liveJobs: RankedJobCard[];
+    }
+
+    const cachedFaq = faqCacheKey ? await getCachedPayload<CachedFaqEntry>(faqCacheKey) : null;
+
+    let result: Awaited<ReturnType<typeof runChatPipeline>>;
+    let cacheHit = false;
+
+    if (cachedFaq) {
+      cacheHit = true;
+      result = {
+        replyText: cachedFaq.replyText,
+        classification: {
+          category: cachedFaq.category as ChatMessageRecord["question_category"] & string,
+          intent: cachedFaq.intent,
+          entities: cachedFaq.entities,
+          relevant_kb_sections: [],
+          requires_abstention: false,
+          job_keyword_query: null,
+          prior_turn_ai_sentiment: null,
+        },
+        retrievedSections: [],
+        validation: { finalText: cachedFaq.replyText, passed: true, warnings: [] },
+        liveJobs: cachedFaq.liveJobs ?? [],
+        usageStages: [],
+      };
+    } else {
+      // Run the 4-stage pipeline (with optional live MCP keyword search for job queries)
+      result = await runChatPipeline({
+        userMessage: message,
+        recentHistory,
+        activeEntities: conversation.active_entities ?? [],
+        activeResumeProfile: conversation.active_resume_profile ?? null,
+        evaluatePriorSentiment: needsPriorSentiment,
+        optionalJobSearch: async (keyword: string): Promise<RankedJobCard[]> => {
+          if (!process.env.ALUMNX_MCP_URL) return [];
+          const raw = await searchJobsByKeywordMcp(keyword);
+          return raw.slice(0, 5).map((j) => ({
+            id: j.id,
+            title: j.title,
+            company: j.company,
+            location: j.location,
+            url: j.url,
+            matchScore: 85,
+            matchedSkills: j.skills.slice(0, 4),
+            missingSkills: [],
+            reason: j.description ? j.description.slice(0, 140) : `Found for "${keyword}".`,
+          }));
+        },
+      });
+
+      // Cache clean first-turn KB replies for 24h (skip live job searches so jobs stay fresh)
+      if (
+        faqCacheKey &&
+        result.validation.passed &&
+        result.liveJobs.length === 0 &&
+        result.classification.category !== "Job Opportunities"
+      ) {
+        await setCachedPayload({
+          cacheKey: faqCacheKey,
+          cacheType: "kb_faq",
+          payload: {
+            replyText: result.replyText,
+            category: result.classification.category,
+            intent: result.classification.intent,
+            entities: result.classification.entities,
+            liveJobs: [],
+          },
+          ttlMinutes: 24 * 60,
+        });
+      }
+    }
 
     // 4. If user didn't give explicit feedback on the previous turn, save AI mood guess separately
     if (needsPriorSentiment && lastAssistantMsg && result.classification.prior_turn_ai_sentiment) {
@@ -196,6 +255,7 @@ export async function POST(req: Request) {
           queryTokensIn,
           queryTokensOut,
           queryCostUsd,
+          cacheHit,
           ...(result.liveJobs.length > 0 ? { jobs: result.liveJobs } : {}),
         },
       })

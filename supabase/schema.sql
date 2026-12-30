@@ -93,6 +93,18 @@ create table if not exists rate_limits (
   request_count integer not null default 1
 );
 
+-- 5. Short-TTL response & MCP cache (reduces duplicate LLM/MCP costs and speeds up FAQs)
+create table if not exists cache_entries (
+  cache_key text primary key,
+  cache_type text not null,
+  payload jsonb not null,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_cache_entries_expires
+  on cache_entries (expires_at);
+
 -- Ensure the server-side service_role key always has full access to all tables
 grant usage on schema public to service_role;
 grant all privileges on all tables in schema public to service_role;

@@ -52,6 +52,7 @@ export function MessageBubble({ message, onFeedback }: MessageBubbleProps) {
   const inferredMood = !activeFeedback ? message.ai_sentiment : null;
   const jobs = message.metadata?.jobs ?? [];
   const stages = message.metadata?.usageStages ?? [];
+  const cacheHit = Boolean(message.metadata?.cacheHit);
   const queryTokens =
     (message.metadata?.queryTokensIn ?? 0) + (message.metadata?.queryTokensOut ?? 0);
   const queryCost = message.metadata?.queryCostUsd ?? 0;
@@ -149,7 +150,8 @@ export function MessageBubble({ message, onFeedback }: MessageBubbleProps) {
           <div className="mt-2 border-t border-gray-100 pt-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* 3-point Human Feedback buttons */}
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-1 text-[10px] font-medium text-gray-400">Helpful?</span>
                 <button
                   type="button"
                   onClick={() => onFeedback(message.id, "happy")}
@@ -189,7 +191,11 @@ export function MessageBubble({ message, onFeedback }: MessageBubbleProps) {
               </div>
 
               {/* Query-level token & cost toggle */}
-              {queryTokens > 0 && (
+              {cacheHit ? (
+                <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 ring-1 ring-emerald-200">
+                  Cached FAQ &middot; 0 tok &middot; $0.00
+                </span>
+              ) : queryTokens > 0 ? (
                 <button
                   type="button"
                   onClick={() => setShowCostDetails((prev) => !prev)}
@@ -203,7 +209,7 @@ export function MessageBubble({ message, onFeedback }: MessageBubbleProps) {
                     <ChevronDown className="h-3 w-3" />
                   )}
                 </button>
-              )}
+              ) : null}
             </div>
 
             {inferredMood && (

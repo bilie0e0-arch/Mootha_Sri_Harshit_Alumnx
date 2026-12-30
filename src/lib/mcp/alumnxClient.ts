@@ -11,6 +11,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import { buildCacheKey, getCachedPayload, setCachedPayload } from "@/lib/cache";
 
 export interface RawPortalJob {
   id: string;
@@ -283,9 +284,15 @@ export async function searchJobsByResumeMcp(resumeText: string): Promise<RawPort
 
 /**
  * Calls the allowed MCP tool "search_jobs_by_keyword" with a short search phrase.
+ * Caches identical keyword searches for 15 minutes to reduce MCP latency.
  */
 export async function searchJobsByKeywordMcp(keyword: string): Promise<RawPortalJob[]> {
-  return withAlumnxMcpClient(async (client, tools) => {
+  const cleanKw = keyword.trim().slice(0, 80);
+  const cacheKey = buildCacheKey("mcp_kw", cleanKw);
+  const cached = await getCachedPayload<RawPortalJob[]>(cacheKey);
+  if (cached) return cached;
+
+  const jobs = await withAlumnxMcpClient(async (client, tools) => {
     const toolName = "search_jobs_by_keyword";
     if (!ALLOWED_MCP_TOOLS.has(toolName)) {
       throw new Error("Blocked MCP tool call.");
@@ -299,10 +306,21 @@ export async function searchJobsByKeywordMcp(keyword: string): Promise<RawPortal
     const args = buildToolArguments(
       tool,
       ["keyword", "keywords", "query", "search", "term"],
-      keyword.trim().slice(0, 80)
+      cleanKw
     );
 
     const result = await client.callTool({ name: toolName, arguments: args });
     return normalizeMcpJobs(result);
   });
+
+  if (jobs.length > 0) {
+    await setCachedPayload({
+      cacheKey,
+      cacheType: "mcp_keyword",
+      payload: jobs,
+      ttlMinutes: 15,
+    });
+  }
+
+  return jobs;
 }

@@ -85,6 +85,7 @@ export interface ChatMessageRecord {
     queryTokensIn?: number;
     queryTokensOut?: number;
     queryCostUsd?: number;
+    cacheHit?: boolean;
   };
   question_category: QuestionCategory | null;
   intent: string | null;

@@ -362,8 +362,10 @@ export function WhatsAppWorkspace() {
 
             {isSending && (
               <div className="flex justify-start">
-                <div className="rounded-lg rounded-tl-none bg-white px-4 py-2.5 text-xs text-gray-500 shadow-sm">
-                  Thinking...
+                <div className="flex items-center gap-1.5 rounded-lg rounded-tl-none bg-white px-4 py-3 shadow-sm">
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.2s]" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.1s]" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-emerald-600" />
                 </div>
               </div>
             )}
@@ -396,9 +398,10 @@ export function WhatsAppWorkspace() {
             onClick={() => fileInputRef.current?.click()}
             disabled={isSending}
             title="Upload PDF or Word (.docx) resume"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-600 transition hover:bg-gray-200 disabled:opacity-50"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-100 disabled:opacity-50"
           >
-            <Paperclip className="h-5 w-5" />
+            <Paperclip className="h-4 w-4 text-[#008069]" />
+            <span className="hidden sm:inline">Resume</span>
           </button>
 
           <input
