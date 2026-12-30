@@ -19,7 +19,7 @@ export function getGeminiModelName(): string {
 }
 
 function getFallbackModelName(primary: string): string {
-  return primary === "gemini-3.1-flash-lite" ? "gemini-3-flash-preview" : "gemini-3.1-flash-lite";
+  return primary === "gemini-3.1-flash-lite" ? "gemini-3.5-flash-lite" : "gemini-3.1-flash-lite";
 }
 
 function isRetryableGeminiError(err: unknown): boolean {
