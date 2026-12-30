@@ -47,7 +47,7 @@ export async function runChatPipeline(input: ChatPipelineInput): Promise<ChatPip
 
   // Stage 2: Deterministic Retrieval Controller (0 tokens, intact KB files)
   const retrievedSections = classification.requires_abstention
-    ? (["policies"] as KbSectionKey[])
+    ? Array.from(new Set<KbSectionKey>(["policies", ...classification.relevant_kb_sections]))
     : classification.relevant_kb_sections;
 
   const kbContext = loadKbSections(retrievedSections);

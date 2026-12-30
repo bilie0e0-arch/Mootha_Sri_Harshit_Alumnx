@@ -78,12 +78,16 @@ async function withGeminiRetry<T>(
     if (attempt.delayMs > 0) {
       await new Promise((r) => setTimeout(r, attempt.delayMs));
     }
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const result = await Promise.race([
         fn(attempt.model),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("Gemini request timeout (20s)")), GEMINI_CALL_TIMEOUT_MS)
-        ),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("Gemini request timeout (20s)")),
+            GEMINI_CALL_TIMEOUT_MS
+          );
+        }),
       ]);
       return { result, usedModel: attempt.model };
     } catch (err) {
@@ -91,6 +95,8 @@ async function withGeminiRetry<T>(
       if (!isRetryableGeminiError(err)) {
         throw err;
       }
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
