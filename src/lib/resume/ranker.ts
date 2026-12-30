@@ -1,8 +1,13 @@
 /**
  * What this file does:
- * Deduplicates raw Alumnx Jobs results, pre-scores them against the candidate's
- * skills, and uses Gemini to re-rank the best matches with clear match rationale
- * and skill highlights—while strictly preserving exact portal URLs.
+ * Deduplicates raw Alumnx Jobs MCP results and ranks them using a transparent,
+ * deterministic 100-point scoring formula:
+ *   - Skills Match:      40%
+ *   - Experience Match:  25%
+ *   - Role Relevance:    20%
+ *   - Education Match:   15%
+ * Gemini then writes concise, tailored 1-2 sentence explanations and skill gaps
+ * for the top 5 roles—strictly preserving original MCP portal URLs.
  */
 
 import { z } from "zod";
@@ -10,17 +15,23 @@ import { callGeminiJson } from "@/lib/gemini";
 import type { RawPortalJob } from "@/lib/mcp/alumnxClient";
 import type { RankedJobCard, ResumeProfile, StageUsageRecord } from "@/types";
 
-const RerankSchema = z.object({
-  ranked: z.array(
+const ExplainSchema = z.object({
+  explanations: z.array(
     z.object({
       id: z.string(),
-      matchScore: z.number().min(0).max(100),
-      matchedSkills: z.array(z.string()).default([]),
       missingSkills: z.array(z.string()).default([]),
       reason: z.string(),
     })
   ),
 });
+
+interface ScoredCandidate {
+  job: RawPortalJob;
+  matchScore: number;
+  matchedSkills: string[];
+  missingSkills: string[];
+  experienceNote: string;
+}
 
 /**
  * Removes duplicate job postings returned across resume + keyword MCP searches.
@@ -44,25 +55,95 @@ export function deduplicateJobs(jobs: RawPortalJob[]): RawPortalJob[] {
 }
 
 /**
- * Fast deterministic overlap score so we only send the top ~12 candidates to Gemini
- * for deep re-ranking and explanation (saves tokens and cuts latency).
+ * Parses rough min/max years of experience from Alumnx job text (e.g. "0-3 yrs", "Fresher", "3+ yrs").
  */
-function quickSkillOverlapScore(job: RawPortalJob, profile: ResumeProfile): number {
-  const haystack = `${job.title} ${job.description} ${job.skills.join(" ")}`.toLowerCase();
-  let hits = 0;
-
-  for (const skill of profile.skills) {
-    if (skill.length > 1 && haystack.includes(skill.toLowerCase())) {
-      hits += 2;
-    }
+function scoreExperienceFit(jobText: string, candidateYears: number | null): {
+  points: number;
+  note: string;
+} {
+  const lower = jobText.toLowerCase();
+  if (candidateYears === null) {
+    return { points: 15, note: "Experience level not specified on resume" };
   }
+
+  if (/\bfresher\b/.test(lower)) {
+    const pts = candidateYears <= 2 ? 25 : 18;
+    return { points: pts, note: "Role targets freshers/early career" };
+  }
+
+  const rangeMatch = lower.match(/(\d+)\s*[-–to]+\s*(\d+)\s*yrs?/);
+  if (rangeMatch) {
+    const minY = Number(rangeMatch[1]);
+    const maxY = Number(rangeMatch[2]);
+    if (candidateYears >= minY && candidateYears <= maxY) {
+      return { points: 25, note: `Matches ${minY}-${maxY} yrs requirement` };
+    }
+    const gap = candidateYears < minY ? minY - candidateYears : candidateYears - maxY;
+    return { points: Math.max(8, 25 - gap * 5), note: `Requires ${minY}-${maxY} yrs` };
+  }
+
+  const plusMatch = lower.match(/(\d+)\s*\+\s*yrs?/);
+  if (plusMatch) {
+    const minY = Number(plusMatch[1]);
+    if (candidateYears >= minY) {
+      return { points: 25, note: `Meets ${minY}+ yrs requirement` };
+    }
+    return { points: Math.max(8, 25 - (minY - candidateYears) * 6), note: `Requires ${minY}+ yrs` };
+  }
+
+  return { points: 18, note: "Aligned with general experience level" };
+}
+
+/**
+ * Transparent 100-point deterministic scorer:
+ * Skills (40%) + Experience (25%) + Role Relevance (20%) + Education (15%).
+ */
+function computeWeightedScore(job: RawPortalJob, profile: ResumeProfile): ScoredCandidate {
+  const jobText = `${job.title} ${job.company} ${job.description} ${job.skills.join(" ")}`.toLowerCase();
+  const candidateSkillsLower = profile.skills.map((s) => s.toLowerCase());
+
+  // 1. Skills Match (40 pts)
+  const matchedFromProfile = profile.skills.filter((s) =>
+    s.length > 1 && jobText.includes(s.toLowerCase())
+  );
+  const missingFromJob = job.skills.filter(
+    (req) => !candidateSkillsLower.some((cs) => cs.includes(req.toLowerCase()) || req.toLowerCase().includes(cs))
+  );
+
+  const skillDenominator = Math.max(3, Math.min(8, job.skills.length || 5));
+  const skillPoints = Math.min(40, Math.round((matchedFromProfile.length / skillDenominator) * 40));
+
+  // 2. Experience Match (25 pts)
+  const exp = scoreExperienceFit(jobText, profile.experienceYears);
+
+  // 3. Role Relevance (20 pts)
+  const titleLower = job.title.toLowerCase();
+  let rolePoints = 6; // base relevance from MCP retrieval
   for (const role of profile.targetRoles) {
-    if (role.length > 2 && job.title.toLowerCase().includes(role.toLowerCase())) {
-      hits += 3;
+    const words = role
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => w.length > 2);
+    const hits = words.filter((w) => titleLower.includes(w)).length;
+    if (hits > 0) {
+      rolePoints = Math.max(rolePoints, Math.min(20, 8 + Math.round((hits / Math.max(1, words.length)) * 12)));
     }
   }
 
-  return hits;
+  // 4. Education Match (15 pts)
+  const hasEducation = profile.education.length > 0;
+  const requiresSpecificDegree = /\b(phd|m\.tech|master|b\.tech|degree)\b/i.test(job.description);
+  const eduPoints = hasEducation ? 15 : requiresSpecificDegree ? 6 : 12;
+
+  const totalScore = Math.min(99, Math.max(25, skillPoints + exp.points + rolePoints + eduPoints));
+
+  return {
+    job,
+    matchScore: totalScore,
+    matchedSkills: matchedFromProfile.slice(0, 6),
+    missingSkills: missingFromJob.slice(0, 4),
+    experienceNote: exp.note,
+  };
 }
 
 export async function rankJobsForProfile(params: {
@@ -77,85 +158,78 @@ export async function rankJobsForProfile(params: {
     return { rankedJobs: [], usage: null };
   }
 
-  // Sort deterministically first and keep at most 12 candidates for LLM re-ranking
-  const topCandidates = [...uniqueJobs]
-    .sort((a, b) => quickSkillOverlapScore(b, params.profile) - quickSkillOverlapScore(a, params.profile))
-    .slice(0, 12);
+  // Score every candidate deterministically and select the Top N
+  const scoredTop = uniqueJobs
+    .map((job) => computeWeightedScore(job, params.profile))
+    .sort((a, b) => b.matchScore - a.matchScore)
+    .slice(0, limit);
 
+  // Ask Gemini only to write concise, human-friendly match explanations (keeping deterministic scores & URLs)
   try {
     const { data, usage } = await callGeminiJson({
       stage: "job_reranking",
-      systemInstruction: `You are a technical recruiter ranking jobs from the Alumnx Jobs portal for a candidate.
-Select the top ${limit} best-fitting roles based strictly on skills, role alignment, and experience level.
-Return valid JSON: { "ranked": [{ "id": "...", "matchScore": 0-100, "matchedSkills": [...], "missingSkills": [...], "reason": "1-2 concise sentences explaining fit" }] }`,
-      prompt: `Candidate Profile:
-${JSON.stringify(params.profile, null, 2)}
+      systemInstruction: `You are an AI career advisor writing concise 1-2 sentence explanations for why each pre-scored job fits a candidate.
+Return valid JSON: { "explanations": [{ "id": "...", "missingSkills": ["..."], "reason": "..." }] }`,
+      prompt: `Candidate Summary: ${params.profile.candidateSummary}
+Candidate Skills: ${params.profile.skills.join(", ")}
+Candidate Experience Years: ${params.profile.experienceYears ?? "Not stated"}
 
-Candidate Job Pool:
+Top ${scoredTop.length} Scored Roles:
 ${JSON.stringify(
-  topCandidates.map((j) => ({
-    id: j.id,
-    title: j.title,
-    company: j.company,
-    location: j.location,
-    skills: j.skills,
-    description: j.description.slice(0, 400),
+  scoredTop.map((s) => ({
+    id: s.job.id,
+    title: s.job.title,
+    company: s.job.company,
+    score: s.matchScore,
+    matchedSkills: s.matchedSkills,
+    missingSkills: s.missingSkills,
+    experienceNote: s.experienceNote,
   })),
   null,
   2
 )}`,
-      schema: RerankSchema,
+      schema: ExplainSchema,
     });
 
-    // Map ranked explanations back onto the canonical raw job objects so URLs are never altered
-    const jobById = new Map(topCandidates.map((j) => [j.id, j]));
-    const cards: RankedJobCard[] = [];
+    const expById = new Map(data.explanations.map((e) => [e.id, e]));
+    const cards: RankedJobCard[] = scoredTop.map((s) => {
+      const llmNote = expById.get(s.job.id);
+      return {
+        id: s.job.id,
+        title: s.job.title,
+        company: s.job.company,
+        location: s.job.location,
+        url: s.job.url,
+        matchScore: s.matchScore,
+        matchedSkills: s.matchedSkills,
+        missingSkills:
+          llmNote?.missingSkills && llmNote.missingSkills.length > 0
+            ? llmNote.missingSkills.slice(0, 4)
+            : s.missingSkills,
+        reason:
+          llmNote?.reason ||
+          `${s.experienceNote}. Matched skills: ${s.matchedSkills.join(", ") || "core profile"}.`,
+      };
+    });
 
-    for (const item of data.ranked) {
-      const original = jobById.get(item.id);
-      if (!original) continue;
-      cards.push({
-        id: original.id,
-        title: original.title,
-        company: original.company,
-        location: original.location,
-        url: original.url,
-        matchScore: Math.round(item.matchScore),
-        matchedSkills: item.matchedSkills ?? [],
-        missingSkills: item.missingSkills ?? [],
-        reason: item.reason,
-      });
-      if (cards.length >= limit) break;
-    }
-
-    if (cards.length > 0) {
-      return { rankedJobs: cards, usage };
-    }
+    return { rankedJobs: cards, usage };
   } catch {
-    // Graceful fallback below if re-ranking JSON fails
-  }
-
-  // Deterministic fallback if Gemini re-ranker fails
-  const fallbackCards: RankedJobCard[] = topCandidates.slice(0, limit).map((job) => {
-    const haystack = `${job.title} ${job.description} ${job.skills.join(" ")}`.toLowerCase();
-    const matched = params.profile.skills.filter((s) => haystack.includes(s.toLowerCase()));
-    const score = Math.min(95, Math.max(45, 50 + matched.length * 8));
-
-    return {
-      id: job.id,
-      title: job.title,
-      company: job.company,
-      location: job.location,
-      url: job.url,
-      matchScore: score,
-      matchedSkills: matched.slice(0, 5),
-      missingSkills: [],
+    // Deterministic fallback preserves full ranked cards & URLs even if Gemini explanation fails
+    const fallbackCards: RankedJobCard[] = scoredTop.map((s) => ({
+      id: s.job.id,
+      title: s.job.title,
+      company: s.job.company,
+      location: s.job.location,
+      url: s.job.url,
+      matchScore: s.matchScore,
+      matchedSkills: s.matchedSkills,
+      missingSkills: s.missingSkills,
       reason:
-        matched.length > 0
-          ? `Matches your skills in ${matched.slice(0, 4).join(", ")}.`
-          : "Aligned with your overall technical profile and target roles.",
-    };
-  });
+        s.matchedSkills.length > 0
+          ? `${s.experienceNote}. Matches ${s.matchedSkills.slice(0, 4).join(", ")}.`
+          : `${s.experienceNote}. Aligned with your target roles.`,
+    }));
 
-  return { rankedJobs: fallbackCards, usage: null };
+    return { rankedJobs: fallbackCards, usage: null };
+  }
 }

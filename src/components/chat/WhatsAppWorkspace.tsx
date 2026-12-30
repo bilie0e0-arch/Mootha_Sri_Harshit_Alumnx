@@ -398,55 +398,60 @@ export function WhatsAppWorkspace() {
           </div>
         )}
 
-        <footer className="flex items-center gap-2 bg-[#f0f2f5] px-3 py-2.5 sm:px-5">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            className="hidden"
-            onChange={(e) => {
-              const chosen = e.target.files?.[0];
-              if (chosen) handleResumeUpload(chosen);
-              e.target.value = "";
-            }}
-          />
+        <div className="bg-[#f0f2f5] px-3 pb-2 pt-2.5 sm:px-5">
+          <footer className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              className="hidden"
+              onChange={(e) => {
+                const chosen = e.target.files?.[0];
+                if (chosen) handleResumeUpload(chosen);
+                e.target.value = "";
+              }}
+            />
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isSending}
-            title="Upload PDF or Word (.docx) resume"
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-100 disabled:opacity-50"
-          >
-            <Paperclip className="h-4 w-4 text-[#008069]" />
-            <span className="hidden sm:inline">Resume</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isSending}
+              title="Upload PDF or Word (.docx) resume"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-100 disabled:opacity-50"
+            >
+              <Paperclip className="h-4 w-4 text-[#008069]" />
+              <span className="hidden sm:inline">Resume</span>
+            </button>
 
-          <input
-            type="text"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                sendMessage();
-              }
-            }}
-            placeholder="Type a message or attach your resume (.pdf / .docx)..."
-            disabled={isSending}
-            className="h-10 flex-1 rounded-full bg-white px-4 text-sm text-gray-900 shadow-xs outline-none placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-500"
-          />
+            <input
+              type="text"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  sendMessage();
+                }
+              }}
+              placeholder="Type a message or attach your resume (.pdf / .docx)..."
+              disabled={isSending}
+              className="h-10 flex-1 rounded-full bg-white px-4 text-sm text-gray-900 shadow-xs outline-none placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-500"
+            />
 
-          <button
-            type="button"
-            onClick={() => sendMessage()}
-            disabled={!inputText.trim() || isSending}
-            title="Send message"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-white transition hover:bg-[#008f72] disabled:opacity-50"
-          >
-            <Send className="h-4 w-4" />
-          </button>
-        </footer>
+            <button
+              type="button"
+              onClick={() => sendMessage()}
+              disabled={!inputText.trim() || isSending}
+              title="Send message"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-white transition hover:bg-[#008f72] disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </footer>
+          <p className="mt-1 text-center text-[10px] text-gray-500">
+            By uploading a resume (.pdf / .docx, max 4 MB), you consent to in-memory skill analysis for Alumnx Jobs matching. Delete any chat to wipe saved profile data.
+          </p>
+        </div>
       </section>
     </div>
   );

@@ -8,7 +8,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { hashPassword, setSessionCookie } from "@/lib/auth";
-import { getSupabaseAdmin } from "@/lib/supabase";
+import { checkAuthRateLimit, getSupabaseAdmin } from "@/lib/supabase";
 import type { AuthUser } from "@/types";
 
 export const runtime = "nodejs";
@@ -32,6 +32,14 @@ export async function POST(req: Request) {
     }
 
     const emailLower = parsed.data.email.toLowerCase();
+    const allowed = await checkAuthRateLimit(emailLower);
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Too many registration attempts. Please wait 15 minutes and try again." },
+        { status: 429 }
+      );
+    }
+
     const adminEmail = (process.env.ADMIN_EMAIL || "").toLowerCase();
     if (adminEmail && emailLower === adminEmail) {
       return NextResponse.json(

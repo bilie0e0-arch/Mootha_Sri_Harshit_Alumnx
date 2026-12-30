@@ -168,3 +168,44 @@ export async function checkGlobalDailyCap(maxRequestsPerDay = 600): Promise<bool
 
   return true;
 }
+
+/**
+ * Auth brute-force limiter (reuses rate_limits with a 15-minute window)
+ * to protect /api/auth/login and /api/auth/register from automated abuse.
+ */
+export async function checkAuthRateLimit(
+  identifier: string,
+  maxAttempts = 15,
+  windowMinutes = 15
+): Promise<boolean> {
+  const supabase = getSupabaseAdmin();
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - windowMinutes * 60 * 1000);
+  const key = `auth:${identifier.toLowerCase().slice(0, 100)}`;
+
+  const { data: existing } = await supabase
+    .from("rate_limits")
+    .select("visitor_id, window_start, request_count")
+    .eq("visitor_id", key)
+    .maybeSingle();
+
+  if (!existing || new Date(existing.window_start) < cutoff) {
+    await supabase.from("rate_limits").upsert({
+      visitor_id: key,
+      window_start: now.toISOString(),
+      request_count: 1,
+    });
+    return true;
+  }
+
+  if (existing.request_count >= maxAttempts) {
+    return false;
+  }
+
+  await supabase
+    .from("rate_limits")
+    .update({ request_count: existing.request_count + 1 })
+    .eq("visitor_id", key);
+
+  return true;
+}

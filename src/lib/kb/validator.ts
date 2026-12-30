@@ -1,10 +1,10 @@
 /**
  * What this file does:
- * Stage 4 of our chat pipeline: the Grounding & Policy Validator.
- * Runs cleanly in TypeScript (0 extra LLM tokens) on every reply to catch:
- *   1. Placeholder text leaked from the Participant Guide screenshots ("12 weeks", "AI FDE Apprenticeship")
- *   2. Missing "no job guarantee" clarification when users ask about job guarantees
- *   3. Accidental made-up prices when abstaining on an unknown topic
+ * Stage 4 of our chat pipeline: Deterministic Output Validation & Policy Enforcement.
+ * Runs cleanly in TypeScript (0 extra LLM tokens) before returning any reply:
+ *   1. Validates abstention responses (blocks fabricated prices/claims)
+ *   2. Blocks ungrounded dummy screenshot claims unless clarifying/negating them
+ *   3. Enforces the mandatory "does not guarantee a job" policy on job-guarantee queries
  */
 
 import { getAbstentionReply, getDummyBlocklist } from "@/lib/kb/loader";
@@ -23,25 +23,31 @@ export function validateGroundedResponse(params: {
   let text = params.draftText.trim();
   const warnings: string[] = [];
 
-  // 1. If the question was flagged as a genuine KB gap, make sure we didn't hallucinate prices
+  // 1. If the question was flagged as a genuine KB gap, block any hallucinated prices
   if (params.classification.requires_abstention) {
     const mentionsMoney = /₹\s*\d|\$\s*\d|\b\d+\s*(off|discount|refund|emi|per month)\b/i.test(text);
     const mentionsNotAvailable = /\b(not|unavailable|don't|do not|isn't|is not)\b/i.test(text);
 
     if (mentionsMoney || !mentionsNotAvailable) {
-      warnings.push("Abstention safety override triggered: replaced ungrounded draft with official fallback.");
+      warnings.push("Abstention policy enforcement triggered: replaced ungrounded draft with safe fallback.");
       text = getAbstentionReply();
     }
     return { finalText: text, passed: warnings.length === 0, warnings };
   }
 
-  // 2. Warn (without mutating prose) if placeholder text from screenshots appears
+  // 2. Block affirmative dummy screenshot claims (e.g. "AI FDE Apprenticeship", "12 weeks")
   const dummyPhrases = getDummyBlocklist();
-  const isCorrectingDummyTrap = params.classification.intent === "dummy_trap_correction";
-  if (!isCorrectingDummyTrap) {
+  const isClarifying =
+    params.classification.intent === "dummy_trap_correction" ||
+    /\b(not|instead|actually|real program|placeholder)\b/i.test(text);
+
+  if (!isClarifying) {
     for (const phrase of dummyPhrases) {
       if (text.toLowerCase().includes(phrase.toLowerCase())) {
-        warnings.push(`Detected dummy screenshot phrase: "${phrase}"`);
+        warnings.push(`Blocked affirmative dummy claim ("${phrase}"); returned canonical facts.`);
+        text =
+          "Alumnx AI Labs offers the **AI FDE Accelerator** (a live **6-week** program running **18 Jan to 26 Feb 2027**, Demo Day **27 Feb 2027**) and **Personalised AI Mentorship** for senior professionals. Contact **support@alumnx.com** or **+91 99490 14298** for full details.";
+        break;
       }
     }
   }

@@ -115,8 +115,8 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 /**
- * Pulls exact input, output, AND thinking token counts from Gemini's response
- * (thinking tokens are billed at output rate) for accurate USD cost accounting.
+ * Pulls exact input, output, thinking, and cached token counts from Gemini's
+ * response (when exposed by the model) for accurate estimated USD cost accounting.
  */
 function buildUsageRecord(
   stage: PipelineStage,
@@ -126,12 +126,14 @@ function buildUsageRecord(
     promptTokenCount?: number;
     candidatesTokenCount?: number;
     thoughtsTokenCount?: number;
+    cachedContentTokenCount?: number;
   }
 ): StageUsageRecord {
   const inputTokens = usageMetadata?.promptTokenCount ?? 0;
+  const cachedTokens = usageMetadata?.cachedContentTokenCount ?? 0;
   const outputTokens =
     (usageMetadata?.candidatesTokenCount ?? 0) + (usageMetadata?.thoughtsTokenCount ?? 0);
-  const costUsd = calculateTokenCostUsd(model, inputTokens, outputTokens);
+  const costUsd = calculateTokenCostUsd(model, inputTokens, outputTokens, cachedTokens);
 
   return {
     stage,

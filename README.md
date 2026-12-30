@@ -38,16 +38,18 @@ An AI-powered **WhatsApp-style conversational assistant**, **resume-to-job match
 See [docs/architecture.md](docs/architecture.md) for the full Mermaid flowchart.
 
 * **4-Stage Grounded Chat Pipeline (`src/lib/agent/pipeline.ts`):**
-  1. **Stage 1 (`classifier.ts`):** Single fast Gemini JSON call identifying the top-level category (`Programs & Courses`, `Job Opportunities`, `Admission & Cohorts`, `Career Guidance`, `Others`), sub-intent, follow-up entities, required KB sections, abstention flag, and prior-turn AI sentiment.
-  2. **Stage 2 (`kb/loader.ts`):** Deterministic retrieval of intact JSON/Markdown KB sections (preserving pricing tables, GST breakdowns, weekly syllabus, and schedule conflict metadata).
-  3. **Stage 3 (`agent/responder.ts`):** Grounded WhatsApp-style response generator (with fast deterministic abstention for confirmed KB gaps).
-  4. **Stage 4 (`kb/validator.ts`):** Zero-token policy guard checking dummy-data blocklists, job-guarantee disclaimers, and abstention compliance.
+  1. **Pre-Router (`pipeline.ts`, `api/chat`):** Validates input, handles simple greetings in `0` LLM calls, and checks the versioned (`v2`) context-free first-turn FAQ cache (`0` LLM calls + `0`-token audit log).
+  2. **Stage 1 (`classifier.ts`):** Single fast Gemini JSON call identifying the top-level category (`Programs & Courses`, `Job Opportunities`, `Admission & Cohorts`, `Career Guidance`, `Others`), sub-intent, follow-up entities, required KB sections, abstention flag, and current/prior AI sentiment.
+  3. **Stage 2 (`kb/loader.ts`):** Deterministic retrieval of intact JSON/Markdown KB sections (preserving pricing tables, GST breakdowns, weekly syllabus, and schedule conflict metadata).
+  4. **Stage 3 (`agent/responder.ts`):** Grounded WhatsApp-style response generator (with fast `0`-generation-token abstention for confirmed KB gaps).
+  5. **Stage 4 (`kb/validator.ts`):** Deterministic Output Validation & Policy Enforcement blocking ungrounded dummy claims and enforcing job-guarantee/abstention policies before delivery.
 
 ---
 
 ## 3. Why These Technical Decisions?
 
-* **Next.js (TypeScript) + Official `@google/genai` SDK (no LangChain/LangGraph):** Keeps the codebase simple, readable, and single-deployment on Vercel Hobby with zero cold-start server sleep and direct access to Gemini `usageMetadata` per stage.
+* **Next.js (TypeScript) + Official `@google/genai` SDK (no LangChain/LangGraph):** Keeps the codebase simple, readable, and deployed as one Next.js app on Vercel with configurable execution limits, bounded `10s × 2` retries, and direct access to Gemini `usageMetadata` per stage (input, output, thinking, and cached tokens).
+* **Transparent Job Scoring (`ranker.ts`):** Deduplicates parallel MCP results (`search_jobs_by_resume` + `search_jobs_by_keyword`), computes a deterministic 100-point score (**Skills 40% + Experience 25% + Role 20% + Education 15%**), and adds concise match explanations while preserving original portal URLs.
 * **Typed JSON + Section Markdown KB (no Vector DB):** The official KB is 17 pages where prices, GST, weekly tables, and alumni quotes belong together. Deterministic section loading eliminates table-splitting errors and lowers input token cost.
 * **Gemini Native PDF Input + Mammoth DOCX:** Reading PDFs directly via Gemini avoids `pdfjs-dist` serverless worker crashes on Vercel while capturing exact extraction token costs.
 * **Supabase PostgreSQL via HTTPS REST:** Avoids serverless TCP connection-pool limits and persists cross-session chats, stage-wise cost logs, and feedback cleanly.
@@ -146,4 +148,5 @@ See [docs/architecture.md](docs/architecture.md) for the full Mermaid flowchart.
 ## 7. Security & Privacy Rules Followed
 * All API keys, Supabase service keys, and personal `ALUMNX_MCP_URL` are kept strictly in environment variables on the server.
 * `post_job` is never exposed or callable by the MCP client.
-* Uploaded resumes are parsed in memory and never stored as raw files.
+* Uploaded resumes are validated by file signature (`%PDF` / `PK` `.docx`) and size (`<= 4 MB`), parsed in memory, and never stored as raw files; users can delete chats and saved profiles anytime (`DELETE /api/conversations`).
+* Auth endpoints (`/api/auth/login`, `/api/auth/register`) and AI routes enforce sliding-window rate limits plus a global daily request cap.

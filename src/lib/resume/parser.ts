@@ -67,6 +67,20 @@ export async function parseResumeBuffer(params: {
     throw new Error("Unsupported file format. Please upload a .pdf or .docx resume.");
   }
 
+  // Verify actual file magic-byte signatures so spoofed files are rejected early
+  if (isPdf) {
+    const header = params.buffer.subarray(0, 4).toString("ascii");
+    if (header !== "%PDF") {
+      throw new Error("Invalid PDF signature. Please upload a valid PDF resume.");
+    }
+  } else if (isDocx) {
+    const isZipHeader =
+      params.buffer.byteLength >= 2 && params.buffer[0] === 0x50 && params.buffer[1] === 0x4b;
+    if (!isZipHeader) {
+      throw new Error("Invalid Word (.docx) signature. Please upload a valid .docx resume.");
+    }
+  }
+
   if (isPdf) {
     const { data, usage } = await callGeminiPdfJson({
       stage: "resume_extraction",
