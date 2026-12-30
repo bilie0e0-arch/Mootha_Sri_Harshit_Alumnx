@@ -30,9 +30,12 @@ function isRetryableGeminiError(err: unknown): boolean {
     msg.includes("429") ||
     msg.includes("RESOURCE_EXHAUSTED") ||
     msg.includes("fetch failed") ||
+    msg.includes("timeout") ||
     err instanceof SyntaxError
   );
 }
+
+const GEMINI_CALL_TIMEOUT_MS = 20_000;
 
 /**
  * Safely extracts and parses JSON even if the model wraps it in markdown fences
@@ -66,8 +69,8 @@ async function withGeminiRetry<T>(
 ): Promise<{ result: T; usedModel: string }> {
   const attempts = [
     { model: primaryModel, delayMs: 0 },
-    { model: primaryModel, delayMs: 1500 },
-    { model: getFallbackModelName(primaryModel), delayMs: 2500 },
+    { model: primaryModel, delayMs: 1200 },
+    { model: getFallbackModelName(primaryModel), delayMs: 2000 },
   ];
 
   let lastErr: unknown;
@@ -76,7 +79,12 @@ async function withGeminiRetry<T>(
       await new Promise((r) => setTimeout(r, attempt.delayMs));
     }
     try {
-      const result = await fn(attempt.model);
+      const result = await Promise.race([
+        fn(attempt.model),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("Gemini request timeout (20s)")), GEMINI_CALL_TIMEOUT_MS)
+        ),
+      ]);
       return { result, usedModel: attempt.model };
     } catch (err) {
       lastErr = err;

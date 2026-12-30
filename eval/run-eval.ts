@@ -163,7 +163,7 @@ async function main() {
       }
     }
 
-    process.stdout.write(`.`);
+    console.log(`  [done] ${testCase.id} (${testCase.type})`);
     await new Promise((r) => setTimeout(r, 250));
   }
 
