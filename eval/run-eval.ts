@@ -164,6 +164,7 @@ async function main() {
     }
 
     process.stdout.write(`.`);
+    await new Promise((r) => setTimeout(r, 250));
   }
 
   console.log(`\n\n=== 45-Question Evaluation Summary ===`);

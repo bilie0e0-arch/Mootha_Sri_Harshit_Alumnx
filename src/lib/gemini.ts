@@ -18,6 +18,54 @@ export function getGeminiModelName(): string {
   return process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 }
 
+function getFallbackModelName(primary: string): string {
+  return primary === "gemini-3.5-flash-lite" ? "gemini-3-flash-preview" : "gemini-3.5-flash-lite";
+}
+
+function isRetryableGeminiError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("503") ||
+    msg.includes("UNAVAILABLE") ||
+    msg.includes("429") ||
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    msg.includes("fetch failed")
+  );
+}
+
+/**
+ * Retries transient Gemini 503/429 spikes with brief backoff, and switches to the
+ * fallback Flash model on the final attempt if the primary model stays overloaded.
+ */
+async function withGeminiRetry<T>(
+  primaryModel: string,
+  fn: (modelToUse: string) => Promise<T>
+): Promise<{ result: T; usedModel: string }> {
+  const attempts = [
+    { model: primaryModel, delayMs: 0 },
+    { model: primaryModel, delayMs: 1500 },
+    { model: getFallbackModelName(primaryModel), delayMs: 2500 },
+  ];
+
+  let lastErr: unknown;
+  for (const attempt of attempts) {
+    if (attempt.delayMs > 0) {
+      await new Promise((r) => setTimeout(r, attempt.delayMs));
+    }
+    try {
+      const result = await fn(attempt.model);
+      return { result, usedModel: attempt.model };
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryableGeminiError(err)) {
+        throw err;
+      }
+    }
+  }
+
+  throw lastErr;
+}
+
 function getGeminiClient(): GoogleGenAI {
   if (cachedClient) return cachedClient;
 
@@ -70,18 +118,20 @@ export async function callGeminiText(params: {
   const ai = getGeminiClient();
   const startedAt = Date.now();
 
-  const response = await ai.models.generateContent({
-    model,
-    contents: params.prompt,
-    config: {
-      systemInstruction: params.systemInstruction,
-      temperature: params.temperature ?? 0.2,
-    },
-  });
+  const { result: response, usedModel } = await withGeminiRetry(model, (m) =>
+    ai.models.generateContent({
+      model: m,
+      contents: params.prompt,
+      config: {
+        systemInstruction: params.systemInstruction,
+        temperature: params.temperature ?? 0.2,
+      },
+    })
+  );
 
   const latencyMs = Date.now() - startedAt;
   const text = (response.text ?? "").trim();
-  const usage = buildUsageRecord(params.stage, model, latencyMs, response.usageMetadata);
+  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, response.usageMetadata);
 
   return { text, usage };
 }
@@ -101,15 +151,17 @@ export async function callGeminiJson<T>(params: {
   const ai = getGeminiClient();
   const startedAt = Date.now();
 
-  const response = await ai.models.generateContent({
-    model,
-    contents: params.prompt,
-    config: {
-      systemInstruction: params.systemInstruction,
-      temperature: params.temperature ?? 0.1,
-      responseMimeType: "application/json",
-    },
-  });
+  const { result: response, usedModel } = await withGeminiRetry(model, (m) =>
+    ai.models.generateContent({
+      model: m,
+      contents: params.prompt,
+      config: {
+        systemInstruction: params.systemInstruction,
+        temperature: params.temperature ?? 0.1,
+        responseMimeType: "application/json",
+      },
+    })
+  );
 
   const latencyMs = Date.now() - startedAt;
   const rawText = (response.text ?? "{}").trim();
@@ -123,7 +175,7 @@ export async function callGeminiJson<T>(params: {
 
   const parsed = JSON.parse(cleanJsonText);
   const data = params.schema.parse(parsed);
-  const usage = buildUsageRecord(params.stage, model, latencyMs, response.usageMetadata);
+  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, response.usageMetadata);
 
   return { data, usage };
 }
@@ -143,23 +195,25 @@ export async function callGeminiPdfJson<T>(params: {
   const ai = getGeminiClient();
   const startedAt = Date.now();
 
-  const response = await ai.models.generateContent({
-    model,
-    contents: [
-      {
-        inlineData: {
-          mimeType: "application/pdf",
-          data: params.pdfBuffer.toString("base64"),
+  const { result: response, usedModel } = await withGeminiRetry(model, (m) =>
+    ai.models.generateContent({
+      model: m,
+      contents: [
+        {
+          inlineData: {
+            mimeType: "application/pdf",
+            data: params.pdfBuffer.toString("base64"),
+          },
         },
+        { text: params.prompt },
+      ],
+      config: {
+        systemInstruction: params.systemInstruction,
+        temperature: 0.1,
+        responseMimeType: "application/json",
       },
-      { text: params.prompt },
-    ],
-    config: {
-      systemInstruction: params.systemInstruction,
-      temperature: 0.1,
-      responseMimeType: "application/json",
-    },
-  });
+    })
+  );
 
   const latencyMs = Date.now() - startedAt;
   const rawText = (response.text ?? "{}").trim();
@@ -171,7 +225,7 @@ export async function callGeminiPdfJson<T>(params: {
 
   const parsed = JSON.parse(cleanJsonText);
   const data = params.schema.parse(parsed);
-  const usage = buildUsageRecord(params.stage, model, latencyMs, response.usageMetadata);
+  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, response.usageMetadata);
 
   return { data, usage };
 }
