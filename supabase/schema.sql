@@ -92,3 +92,8 @@ create table if not exists rate_limits (
   window_start timestamptz not null default now(),
   request_count integer not null default 1
 );
+
+-- Ensure the server-side service_role key always has full access to all tables
+grant usage on schema public to service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
