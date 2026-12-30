@@ -1,0 +1,18 @@
+# Ignore dependencies, Next.js build output, local secrets, and the raw source PDF
+node_modules/
+.next/
+out/
+.vercel/
+
+# Never commit real environment variables or secret keys
+.env
+.env.local
+.env.*.local
+
+# Keep the local reference PDF on disk only; the app reads clean files in src/data/kb/
+knowledge base google doc.pdf
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+*.log

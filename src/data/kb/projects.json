@@ -1,0 +1,46 @@
+{
+  "_about": "The 5 real applied-AI projects built by the Alumnx AI Labs team, from Section 5 (5.1 to 5.5) of the Knowledge Base.",
+  "source": "Official Alumnx AI Labs Knowledge Base (Section 5)",
+  "projects": [
+    {
+      "id": 1,
+      "title": "WhatsApp agent for a pet vet clinic",
+      "domain": "Conversational agents, image understanding",
+      "summary": "An AI assistant on WhatsApp that helps pet owners with questions about a sick pet, accepts photos of the problem (a rash, wound, or swollen paw), books appointments, and hands off to a real human agent when needed.",
+      "technology": "LLM agent with tool calling, WhatsApp messaging, vision-capable model for image understanding, appointment scheduling, and human hand-off.",
+      "what_it_demonstrates": "Production-style agent design (customer understanding, multimodal image input, action booking, human escalation). Mirrors the Pet Store WhatsApp Agent built in Week 2 of the Accelerator."
+    },
+    {
+      "id": 2,
+      "title": "Research Q&A over hundreds of PDFs",
+      "domain": "Retrieval-augmented generation (RAG)",
+      "summary": "A RAG system allowing researchers to query across a large library of hundreds of PDF papers and get plain-language answers grounded in exact source passages.",
+      "technology": "Document ingestion and chunking, embeddings, vector database, retrieval, and an LLM for answers with retrieval quality and faithfulness evaluation.",
+      "what_it_demonstrates": "Retrieval at scale where chunking choices, evaluation, and source grounding determine trustworthiness. Mirrors skills taught in Weeks 4 and 5 of the Accelerator."
+    },
+    {
+      "id": 3,
+      "title": "Algorithmic trading: rule-based screening and backtesting",
+      "domain": "Quantitative finance",
+      "summary": "Screens stocks against defined rules (such as momentum or mean-reversion conditions) and back-tests them on historical market data, reporting performance including costs.",
+      "technology": "Market data pipelines, feature engineering, technical indicators, a backtesting engine, and performance metrics built in Python throughout.",
+      "what_it_demonstrates": "Disciplined, data-driven experimentation (research and education project, not investment advice)."
+    },
+    {
+      "id": 4,
+      "title": "Capacitor label checking and counting on a conveyor belt",
+      "domain": "Computer vision, hardware and software",
+      "summary": "A factory-floor camera vision system that reads and verifies capacitor labels on a moving conveyor belt and counts units entering the box, catching mislabelled parts early.",
+      "technology": "Computer vision (detection and label text reading), counting logic, conveyor hardware integration, and coordinating software.",
+      "what_it_demonstrates": "Computer vision in messy physical environments (lighting, speed, accuracy, hardware integration)."
+    },
+    {
+      "id": 5,
+      "title": "Autonomous solar-powered drone for farm yield detection",
+      "domain": "Computer vision, autonomy, robotics",
+      "summary": "A drone that flies over a farm, detects crops, and estimates yield using computer vision, being extended for autonomous field exploration and solar-powered flight endurance.",
+      "technology": "Computer vision for detecting and counting produce, autonomous flight and exploration, and solar power for endurance.",
+      "what_it_demonstrates": "Autonomy plus perception. A smaller version of this idea—the AI Orchard Agent—is the Saturday capstone built by Accelerator learners."
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "_about": "All 9 named alumni success stories and shared themes from Section 5.6 of the official Knowledge Base.",
+  "source": "Official Alumnx AI Labs Knowledge Base (Section 5.6)",
+  "disclaimer": "Individual outcomes in alumni's own words and not a guarantee of results.",
+  "stories": [
+    {
+      "name": "Deepanshu Sonwane",
+      "outcome": "Artificial Intelligence Engineer, DataBeat",
+      "quote": "The daily structure and hands-on projects gave me the skills to build real AI systems, and helped me move into an AI Engineer role."
+    },
+    {
+      "name": "Sravan Kumar Potharaju",
+      "outcome": "SDE 1, SuperPe Marketplace Private Limited",
+      "quote": "Learning with live sessions and daily assessments kept me consistent, and the practical focus helped me land my SDE role."
+    },
+    {
+      "name": "Sai Santhosh Mandava",
+      "outcome": "SDE, EPAM",
+      "quote": "The program covered what the industry actually uses, from fundamentals to building and shipping projects. It prepared me well for my role at EPAM."
+    },
+    {
+      "name": "Sowjanya",
+      "outcome": "GenAI Architect",
+      "quote": "The program gave me a complete picture of how AI systems are built end-to-end, from prompt engineering to production APIs. I transitioned into a GenAI Architect role within months."
+    },
+    {
+      "name": "Naveen Hemanth",
+      "outcome": "Frontend Developer, Tradl AI (7.2 LPA)",
+      "quote": "Placed at Tradl with 7.2 LPA while I was still in engineering. The program gave me real skills I could show on Day 1."
+    },
+    {
+      "name": "Vamsi Vardhan",
+      "outcome": "Full Stack AI Engineer, Tradl",
+      "quote": "The 5-week structure covering AI, React, Python and FastAPI together was unlike anything else. I built a production app and landed the role."
+    },
+    {
+      "name": "Vishal Pund",
+      "outcome": "AI Engineer, Pi-Labs",
+      "quote": "This program is structured exactly the way industry works: AI with real tools, a real backend, and a real frontend. Pi-Labs hired me because I could ship from Day 1."
+    },
+    {
+      "name": "Ramu Nukavarapu",
+      "outcome": "Python Developer, GlobalData Plc",
+      "quote": "I'd tried learning Python before but never finished anything real. The daily structure of videos, live sessions and an assessment every evening kept me consistent and I landed at GlobalData."
+    },
+    {
+      "name": "Saathvik Sheerla",
+      "outcome": "GATE Qualifier, IIT Hyderabad and IIT Madras",
+      "quote": "Cracked GATE and landed opportunities in CSE at IIT Hyderabad and CSE at IIT Madras. The structured daily learning and assessment sessions were key to my preparation."
+    }
+  ],
+  "common_themes": [
+    "Daily structure (live sessions, videos, and daily evening assessments)",
+    "Hands-on projects that alumni could demonstrate and explain in interviews",
+    "Industry tools that hiring teams actually use"
+  ]
+}

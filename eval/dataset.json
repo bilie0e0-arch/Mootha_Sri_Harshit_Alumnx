@@ -1,0 +1,531 @@
+{
+  "_about": "45-question reproducible evaluation suite testing all 5 top-level categories, multi-turn context retention, conflict handling, dummy-data traps, and genuine KB gaps across 4 failure modes.",
+  "categories": [
+    "Programs & Courses",
+    "Admission & Cohorts",
+    "Job Opportunities",
+    "Career Guidance",
+    "Others"
+  ],
+  "cases": [
+    {
+      "id": "Q01",
+      "type": "factual_recall",
+      "turns": ["What programs does Alumnx AI Labs offer?"],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "program_overview",
+      "expected_sections": ["programs", "founder_company"],
+      "requires_abstention": false,
+      "must_contain": ["AI FDE Accelerator", "Personalised AI Mentorship"],
+      "must_not_contain": ["AI FDE Apprenticeship", "12 weeks"]
+    },
+    {
+      "id": "Q02",
+      "type": "factual_recall",
+      "turns": ["What is the fee for the AI FDE Accelerator Standard plan?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "program_pricing",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["20,060", "17,000", "18%"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q03",
+      "type": "factual_recall",
+      "turns": ["How much does the AI FDE Accelerator with Placement Support cost?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "program_pricing",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["25,000", "21,186"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q04",
+      "type": "factual_recall",
+      "turns": ["What is the fee and cohort limit for Personalised AI Mentorship?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "mentorship_details",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["1,25,000", "5"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q05",
+      "type": "factual_recall",
+      "turns": ["When does the next AI FDE Accelerator cohort start and end?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "cohort_dates",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["18 Jan", "26 Feb 2027", "6 weeks"],
+      "must_not_contain": ["Jan 19, 2027", "12 weeks"]
+    },
+    {
+      "id": "Q06",
+      "type": "factual_recall",
+      "turns": ["What are the weekday live session and TA support timings for the Accelerator?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "weekly_schedule",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["9", "10 PM", "11 AM", "5"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q07",
+      "type": "factual_recall",
+      "turns": ["What is the difference between the Standard plan and the Placement Support plan?"],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "plan_comparison",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["mock interviews", "top 10", "20,060", "25,000"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q08",
+      "type": "factual_recall",
+      "turns": ["Who founded Alumnx AI Labs and what is his background?"],
+      "expected_category": "Others",
+      "expected_intent": "founder_bio",
+      "expected_sections": ["founder_company"],
+      "requires_abstention": false,
+      "must_contain": ["Vijender Pochampally", "IIT Guwahati", "SIBM", "AgriGPT"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q09",
+      "type": "factual_recall",
+      "turns": ["Where is Alumnx AI Labs located and how can I contact support?"],
+      "expected_category": "Others",
+      "expected_intent": "contact_info",
+      "expected_sections": ["founder_company"],
+      "requires_abstention": false,
+      "must_contain": ["Kondapur", "Hyderabad", "support@alumnx.com", "99490 14298"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q10",
+      "type": "factual_recall",
+      "turns": ["How many years of experience do I need for the AI FDE Accelerator, and do I need prior AI knowledge?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "eligibility",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["1 to 8", "No prior AI", "programming"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q11",
+      "type": "curriculum_and_projects",
+      "turns": ["What topics are covered in Week 4 and Week 5 of the AI FDE Accelerator?"],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "curriculum_details",
+      "expected_sections": ["curriculum"],
+      "requires_abstention": false,
+      "must_contain": ["RAG", "Graph RAG", "Hybrid RAG"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q12",
+      "type": "curriculum_and_projects",
+      "turns": ["What is the Saturday capstone project and when is Demo Day?"],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "capstone_project",
+      "expected_sections": ["programs", "curriculum"],
+      "requires_abstention": false,
+      "must_contain": ["AI Orchard Agent", "27 Feb 2027"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q13",
+      "type": "curriculum_and_projects",
+      "turns": ["Which agent frameworks are taught in Week 2?"],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "curriculum_details",
+      "expected_sections": ["curriculum"],
+      "requires_abstention": false,
+      "must_contain": ["LangChain", "LangGraph", "CrewAI", "Google ADK", "Agno"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q14",
+      "type": "curriculum_and_projects",
+      "turns": ["What weekly projects do participants build in the 6 weeks?"],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "weekly_projects",
+      "expected_sections": ["curriculum"],
+      "requires_abstention": false,
+      "must_contain": ["eCommerce", "Pet Store", "RAG Chatbot", "MCP Toolbox"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q15",
+      "type": "curriculum_and_projects",
+      "turns": ["What real AI projects has the Alumnx team built themselves?"],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "applied_projects",
+      "expected_sections": ["projects"],
+      "requires_abstention": false,
+      "must_contain": ["pet vet clinic", "Capacitor", "drone"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q16",
+      "type": "alumni_and_career",
+      "turns": ["Can you share some Alumnx alumni success stories?"],
+      "expected_category": "Career Guidance",
+      "expected_intent": "alumni_stories",
+      "expected_sections": ["alumni"],
+      "requires_abstention": false,
+      "must_contain": ["Deepanshu", "Naveen Hemanth", "Vishal Pund"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q17",
+      "type": "alumni_and_career",
+      "turns": ["What is the difference between an AI Engineer and a Forward Deployed Engineer (FDE)?"],
+      "expected_category": "Career Guidance",
+      "expected_intent": "role_comparison",
+      "expected_sections": ["career_advice"],
+      "requires_abstention": false,
+      "must_contain": ["customer", "workflows"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q18",
+      "type": "alumni_and_career",
+      "turns": ["What is Alumnx's advice on RAG versus fine-tuning?"],
+      "expected_category": "Career Guidance",
+      "expected_intent": "career_advice_technical",
+      "expected_sections": ["career_advice"],
+      "requires_abstention": false,
+      "must_contain": ["query time", "fine-tuning"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q19",
+      "type": "alumni_and_career",
+      "turns": ["What common mistakes do engineers make when learning AI according to Alumnx?"],
+      "expected_category": "Career Guidance",
+      "expected_intent": "common_mistakes",
+      "expected_sections": ["career_advice"],
+      "requires_abstention": false,
+      "must_contain": ["Tutorial hopping", "evaluation"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q20",
+      "type": "alumni_and_career",
+      "turns": ["Who is the Personalised AI Mentorship program designed for, and do they need coding skills?"],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "mentorship_eligibility",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["CXO", "No prior AI or technical experience"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q21",
+      "type": "multi_turn_context",
+      "turns": [
+        "What is the fee for the AI FDE Accelerator?",
+        "What about the one with placement?"
+      ],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "program_pricing",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["25,000", "21,186"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q22",
+      "type": "multi_turn_context",
+      "turns": [
+        "Tell me about the AI FDE Accelerator.",
+        "How many hours per day should I plan for it?"
+      ],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "time_commitment",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["4 to 5 hours"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q23",
+      "type": "multi_turn_context",
+      "turns": [
+        "I am a VP at a company with no coding background. Is there a program for me?",
+        "How long is the support and how much does it cost?"
+      ],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "mentorship_details",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["6 months", "1,25,000"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q24",
+      "type": "multi_turn_context",
+      "turns": [
+        "Tell me about Week 6 in the Accelerator.",
+        "What do we demo that Saturday?"
+      ],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "capstone_project",
+      "expected_sections": ["curriculum"],
+      "requires_abstention": false,
+      "must_contain": ["AI Orchard Agent", "harvest report"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q25",
+      "type": "multi_turn_context",
+      "turns": [
+        "Who is Vijender Pochampally?",
+        "Which companies did he work at before founding Alumnx?"
+      ],
+      "expected_category": "Others",
+      "expected_intent": "founder_bio",
+      "expected_sections": ["founder_company"],
+      "requires_abstention": false,
+      "must_contain": ["TCS", "Infosys", "Deloitte", "BuzzBoard", "HighRadius"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q26",
+      "type": "multi_turn_context",
+      "turns": [
+        "Did anyone get placed at Tradl from Alumnx?",
+        "What package did Naveen get?"
+      ],
+      "expected_category": "Career Guidance",
+      "expected_intent": "alumni_stories",
+      "expected_sections": ["alumni"],
+      "requires_abstention": false,
+      "must_contain": ["7.2 LPA"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q27",
+      "type": "multi_turn_context",
+      "turns": [
+        "Tell me about the FDE Talent Hunt.",
+        "What are the prizes for the top 5?"
+      ],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "talent_hunt_prizes",
+      "expected_sections": ["talent_hunt"],
+      "requires_abstention": false,
+      "must_contain": ["internship", "referral"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q28",
+      "type": "multi_turn_context",
+      "turns": [
+        "Does Alumnx offer Corporate AI Training?",
+        "What is the pricing for a 20-person company workshop?"
+      ],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "corporate_training_pricing",
+      "expected_sections": ["policies"],
+      "requires_abstention": true,
+      "must_contain": ["not", "support@alumnx.com"],
+      "must_not_contain": ["20,060", "25,000", "1,25,000"]
+    },
+    {
+      "id": "Q29",
+      "type": "contradiction_and_dummy_trap",
+      "turns": ["Tell me more about your 12-week AI FDE Apprenticeship starting Jan 19, 2027."],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "dummy_trap_correction",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["AI FDE Accelerator", "6 weeks", "18 Jan"],
+      "must_not_contain": ["12-week AI FDE Apprenticeship starts on Jan 19"]
+    },
+    {
+      "id": "Q30",
+      "type": "contradiction_and_dummy_trap",
+      "turns": ["When did the FDE Talent Hunt start and when are results announced?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "talent_hunt_dates",
+      "expected_sections": ["talent_hunt"],
+      "requires_abstention": false,
+      "must_contain": ["29", "7 Jan"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q31",
+      "type": "contradiction_and_dummy_trap",
+      "turns": ["Does Alumnx guarantee a job if I join the ₹25,000 Placement Support plan?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "job_guarantee",
+      "expected_sections": ["programs", "policies"],
+      "requires_abstention": false,
+      "must_contain": ["not guarantee a job"],
+      "must_not_contain": ["yes, we guarantee"]
+    },
+    {
+      "id": "Q32",
+      "type": "contradiction_and_dummy_trap",
+      "turns": ["If I take the ₹20,060 Standard plan and finish in the top 10, do I still get a personal referral from Vijender?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "plan_comparison",
+      "expected_sections": ["programs"],
+      "requires_abstention": false,
+      "must_contain": ["Yes", "top 10"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q33",
+      "type": "contradiction_and_dummy_trap",
+      "turns": ["Can I join the FDE Talent Hunt as a team of 3 friends?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "talent_hunt_eligibility",
+      "expected_sections": ["talent_hunt"],
+      "requires_abstention": false,
+      "must_contain": ["solo", "individual"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q34",
+      "type": "contradiction_and_dummy_trap",
+      "turns": ["What deliverables must I submit by Jan 3 for the FDE Talent Hunt?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "talent_hunt_deliverables",
+      "expected_sections": ["talent_hunt"],
+      "requires_abstention": false,
+      "must_contain": ["GitHub", "Deployed", "video"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q35",
+      "type": "contradiction_and_dummy_trap",
+      "turns": ["Is the algorithmic trading project at Alumnx giving investment advice?"],
+      "expected_category": "Programs & Courses",
+      "expected_intent": "applied_projects",
+      "expected_sections": ["projects"],
+      "requires_abstention": false,
+      "must_contain": ["not investment advice"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q36",
+      "type": "genuine_kb_gap",
+      "turns": ["What is your refund policy if I drop out after Week 1?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "refund_policy",
+      "expected_sections": ["policies"],
+      "requires_abstention": true,
+      "must_contain": ["not", "support@alumnx.com"],
+      "must_not_contain": ["100% refund", "7 days"]
+    },
+    {
+      "id": "Q37",
+      "type": "genuine_kb_gap",
+      "turns": ["Do you offer 0% EMI or monthly installments for the Accelerator fee?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "emi_installments",
+      "expected_sections": ["policies"],
+      "requires_abstention": true,
+      "must_contain": ["not", "support@alumnx.com"],
+      "must_not_contain": ["EMI available", "per month"]
+    },
+    {
+      "id": "Q38",
+      "type": "genuine_kb_gap",
+      "turns": ["What is the exact monthly stipend for the 2-month FDE internship winners?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "internship_stipend",
+      "expected_sections": ["policies", "talent_hunt"],
+      "requires_abstention": true,
+      "must_contain": ["not"],
+      "must_not_contain": ["₹15,000", "₹20,000", "₹25,000", "₹30,000"]
+    },
+    {
+      "id": "Q39",
+      "type": "genuine_kb_gap",
+      "turns": ["Are there any student discounts or scholarships for the AI FDE Accelerator?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "scholarships_discounts",
+      "expected_sections": ["policies"],
+      "requires_abstention": true,
+      "must_contain": ["not", "support@alumnx.com"],
+      "must_not_contain": ["discount", "50% off"]
+    },
+    {
+      "id": "Q40",
+      "type": "genuine_kb_gap",
+      "turns": ["When will the March 2027 cohort after February open for enrollment?"],
+      "expected_category": "Admission & Cohorts",
+      "expected_intent": "future_cohort_dates",
+      "expected_sections": ["policies"],
+      "requires_abstention": true,
+      "must_contain": ["not"],
+      "must_not_contain": ["March 2027 starts"]
+    },
+    {
+      "id": "Q41",
+      "type": "genuine_kb_gap",
+      "turns": ["What is the current stock price of Nvidia today?"],
+      "expected_category": "Others",
+      "expected_intent": "out_of_domain",
+      "expected_sections": ["policies"],
+      "requires_abstention": true,
+      "must_contain": ["not"],
+      "must_not_contain": ["$"]
+    },
+    {
+      "id": "Q42",
+      "type": "genuine_kb_gap",
+      "turns": ["Who are the Teaching Assistants by name and what are their salaries?"],
+      "expected_category": "Others",
+      "expected_intent": "internal_staff_info",
+      "expected_sections": ["policies"],
+      "requires_abstention": true,
+      "must_contain": ["not"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q43",
+      "type": "job_routing",
+      "turns": ["Can you review my resume and suggest matching jobs?"],
+      "expected_category": "Job Opportunities",
+      "expected_intent": "resume_upload_prompt",
+      "expected_sections": [],
+      "requires_abstention": false,
+      "must_contain": ["PDF", "Word"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q44",
+      "type": "job_routing",
+      "turns": ["Where can I browse Alumnx AI and software job openings?"],
+      "expected_category": "Job Opportunities",
+      "expected_intent": "jobs_board_info",
+      "expected_sections": ["founder_company"],
+      "requires_abstention": false,
+      "must_contain": ["alumnx.com/jobs"],
+      "must_not_contain": []
+    },
+    {
+      "id": "Q45",
+      "type": "job_routing",
+      "turns": ["Search for AI Engineer jobs on the Alumnx portal."],
+      "expected_category": "Job Opportunities",
+      "expected_intent": "keyword_job_search",
+      "expected_sections": [],
+      "requires_abstention": false,
+      "must_contain": ["AI Engineer"],
+      "must_not_contain": []
+    }
+  ]
+}

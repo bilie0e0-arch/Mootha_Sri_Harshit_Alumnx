@@ -1,0 +1,30 @@
+{
+  "_about": "Strict grounding, source precedence, dummy-data blocklist, and abstention policies enforced by Stage 2 and Stage 4.",
+  "source_precedence": [
+    "1. Official Alumnx AI Labs Knowledge Base (primary source of truth)",
+    "2. Official Participant Guide (authoritative for current Talent Hunt schedule and project deliverables)",
+    "3. Never invent company facts, fees, dates, or policies from general LLM knowledge"
+  ],
+  "dummy_data_blocklist": [
+    "AI FDE Apprenticeship",
+    "12 weeks",
+    "Jan 19, 2027"
+  ],
+  "canonical_facts_for_guard": {
+    "accelerator_name": "AI FDE Accelerator",
+    "accelerator_duration": "6 weeks",
+    "accelerator_dates": "18 Jan to 26 Feb 2027",
+    "accelerator_standard_fee": "₹20,060",
+    "accelerator_placement_fee": "₹25,000",
+    "mentorship_fee": "₹1,25,000"
+  },
+  "known_kb_gaps": [
+    "Refund policy or cancellation terms",
+    "EMI or installment payment plans",
+    "Exact fee for Corporate AI Training",
+    "Guaranteed job placement promises (explicitly NOT guaranteed)",
+    "Course completion scholarships or discounts",
+    "Exact stipend amount for the FDE Talent Hunt 2-month internship"
+  ],
+  "abstention_template": "That specific information is not available in the Alumnx AI Labs Knowledge Base. For accurate details, please reach out to the Alumnx team at support@alumnx.com or +91 99490 14298 (WhatsApp)."
+}

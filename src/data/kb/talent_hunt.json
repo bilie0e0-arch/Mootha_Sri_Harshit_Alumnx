@@ -1,0 +1,58 @@
+{
+  "_about": "FDE Talent Hunt details from Section 6 of the Knowledge Base, plus explicit conflict metadata reconciling minor schedule differences with the official Participant Guide.",
+  "source_hierarchy_note": "Participant Guide governs active submission schedule where newer; conflicts are surfaced transparently.",
+  "overview": "A free, solo, one-week challenge from Alumnx AI Labs for engineers who want to become Forward Deployed Engineers (FDEs). Participants receive a problem statement and build one AI agent to solve it.",
+  "participation_type": "Individual (solo), free",
+  "schedule_with_conflict_tracking": [
+    {
+      "field": "talent_hunt_start",
+      "value": "Tuesday, 29 December 2026, 11:00 AM IST",
+      "source": "Official Participant Guide",
+      "status": "current_schedule",
+      "conflict": "Knowledge Base Section 6 lists 28 Dec 2026, 8:00 PM IST"
+    },
+    {
+      "field": "architecture_submission_deadline",
+      "value": "2 January 2027 (flowchart-style process flow and agent architecture; eligible participants receive Gemini API credits)",
+      "source": "Official Participant Guide",
+      "status": "current_schedule",
+      "conflict": null
+    },
+    {
+      "field": "final_submission_deadline",
+      "value": "Sunday, 3 January 2027, 23:59:59 IST",
+      "source": "Official Participant Guide & Knowledge Base Section 6",
+      "status": "consistent",
+      "conflict": null
+    },
+    {
+      "field": "results_announcement",
+      "value": "7 January 2027 (internship starts 8 January 2027)",
+      "source": "Official Participant Guide",
+      "status": "current_schedule",
+      "conflict": "Knowledge Base Section 6 states 'announced by 6 January'"
+    }
+  ],
+  "prizes": [
+    "Ranks 1 and 2: Paid 2-month FDE internship at Alumnx AI Labs",
+    "Ranks 3 to 5: Personal referral from Vijender Pochampally for FDE and AI Engineer roles",
+    "Top 10: Interview calls",
+    "Every participant: Certificate"
+  ],
+  "mandatory_deliverables": [
+    "Deployed application URL (with a test login if needed)",
+    "GitHub repository URL (public, or add Alumnx as collaborator if private; README must explain how to run)",
+    "Explanation video (2 to 3 minutes, viewable by anyone with the link)"
+  ],
+  "mentoring_and_support": [
+    "Daily live sessions with Vijender (8:30 to 9:00 PM IST, link shared in WhatsApp group)",
+    "FDE career counselling",
+    "Doubt resolution anytime in the official WhatsApp group",
+    "Feedback sent by email after submission"
+  ],
+  "registration_and_contact": {
+    "page": "https://alumnx.com/fde-talent-hunt",
+    "email": "support@alumnx.com",
+    "whatsapp": "+91 99490 14298"
+  }
+}
