@@ -170,16 +170,82 @@ function normalizeMcpJobs(rawResult: unknown): RawPortalJob[] {
     // Fall through to text extraction if response is formatted prose/markdown
   }
 
-  // Attempt 2: Fallback text/markdown parser when MCP returns human-readable lines with URLs
-  const urlMatches = textPayload.match(/https?:\/\/[^\s)]+/g) ?? [];
-  const blocks = textPayload.split(/\n{2,}/).filter((b) => b.trim().length > 10);
+  // Attempt 2: Parse Alumnx MCP formatted numbered blocks:
+  // "1. **Role Title**\n   Mode: ... | Location: ... | Experience: ...\n   Apply: https://..."
+  const blocks = textPayload
+    .split(/\n(?=\d+\.\s+)/)
+    .map((b) => b.trim())
+    .filter((b) => /^\d+\.\s+/.test(b));
 
-  return blocks.slice(0, 10).map((block, idx) => {
+  if (blocks.length > 0) {
+    return blocks.slice(0, 12).map((block, idx) => {
+      const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const headerLine = lines[0]?.replace(/^\d+\.\s*/, "").replace(/\*\*/g, "").trim() || "Job Opportunity";
+
+      // search_jobs_by_resume often formats title as "Role at Company"
+      const atSplit = headerLine.match(/^(.+?)\s+at\s+([^|]+)$/i);
+      const title = atSplit ? atSplit[1].trim() : headerLine;
+      const parsedCompany = atSplit ? atSplit[2].trim() : null;
+
+      const urlMatch = block.match(/https?:\/\/[^\s)]+/);
+      const url = urlMatch?.[0] ?? "https://alumnx.com/jobs";
+      const idSlug = url.split("/").filter(Boolean).pop() ?? `mcp-${idx + 1}`;
+
+      const modeMatch = block.match(/Mode:\s*([^|\n]+)/i);
+      const expMatch = block.match(/Experience:\s*([^|\n]+)/i);
+      const locMatch = block.match(/Location:\s*(.+?)(?=\s*\|\s*(?:Experience|Skills|Mode):|\n|$)/i);
+      const skillsMatch = block.match(/Skills:\s*([^\n]+)/i);
+
+      const modeText = modeMatch?.[1]?.trim();
+      const expText = expMatch?.[1]?.trim();
+      const locText = locMatch?.[1]
+        ?.split("|")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .filter((v, i, arr) => arr.indexOf(v) === i)
+        .join(", ");
+
+      const skills = skillsMatch?.[1]
+        ? skillsMatch[1]
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+
+      const companyDisplay = parsedCompany
+        ? expText
+          ? `${parsedCompany} · Exp: ${expText}`
+          : parsedCompany
+        : expText
+          ? `Alumnx Jobs · Exp: ${expText}`
+          : "Alumnx Jobs Portal";
+
+      const locationSummary = [locText, modeText ? `(${modeText})` : null]
+        .filter(Boolean)
+        .join(" ");
+
+      return {
+        id: idSlug,
+        title,
+        company: companyDisplay,
+        location: locationSummary || "See job details",
+        url,
+        description: block.replace(/\*\*/g, ""),
+        skills,
+      };
+    });
+  }
+
+  // Attempt 3: Generic fallback if another text layout is ever returned
+  const urlMatches = textPayload.match(/https?:\/\/[^\s)]+/g) ?? [];
+  const genericBlocks = textPayload.split(/\n{2,}/).filter((b) => b.trim().length > 10);
+
+  return genericBlocks.slice(0, 10).map((block, idx) => {
     const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const urlInBlock = block.match(/https?:\/\/[^\s)]+/)?.[0] ?? urlMatches[idx] ?? "https://alumnx.com/jobs";
     return {
       id: `text-job-${idx + 1}`,
-      title: lines[0]?.replace(/^[-*\d.]+\s*/, "").slice(0, 80) || "Job Opportunity",
+      title: lines[0]?.replace(/^[-*\d.]+\s*/, "").replace(/\*\*/g, "").slice(0, 80) || "Job Opportunity",
       company: "Alumnx Jobs Portal",
       location: "See job details",
       url: urlInBlock,
