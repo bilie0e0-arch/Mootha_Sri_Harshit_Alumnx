@@ -1,0 +1,148 @@
+/**
+ * What this file does:
+ * Stage 1 of our chat pipeline. Uses a single fast Gemini JSON call to:
+ *   1. Classify the question into one of the 5 dashboard categories
+ *   2. Identify the specific sub-intent and entities (carrying forward follow-up context)
+ *   3. Choose which exact KB sections Stage 2 should load
+ *   4. Flag whether the question asks about a genuine KB gap (requiring abstention)
+ *   5. Optionally infer the user's mood from the previous exchange if they didn't click feedback
+ */
+
+import { z } from "zod";
+import { callGeminiJson } from "@/lib/gemini";
+import type { KbSectionKey } from "@/lib/kb/loader";
+import type { QuestionCategory, SentimentValue, StageUsageRecord } from "@/types";
+
+export const ClassificationSchema = z.object({
+  category: z.enum([
+    "Programs & Courses",
+    "Job Opportunities",
+    "Admission & Cohorts",
+    "Career Guidance",
+    "Others",
+  ]),
+  intent: z.string().min(1),
+  entities: z.array(z.string()).default([]),
+  relevant_kb_sections: z
+    .array(
+      z.enum([
+        "programs",
+        "curriculum",
+        "founder_company",
+        "projects",
+        "alumni",
+        "talent_hunt",
+        "career_advice",
+        "policies",
+      ])
+    )
+    .default([]),
+  requires_abstention: z.boolean().default(false),
+  job_keyword_query: z.string().nullable().default(null),
+  prior_turn_ai_sentiment: z
+    .enum(["happy", "neutral", "not_happy"])
+    .nullable()
+    .default(null),
+});
+
+export type ClassificationResult = z.infer<typeof ClassificationSchema>;
+
+const CLASSIFIER_SYSTEM_PROMPT = `You are Stage 1 (Router & Classifier) for the Alumnx AI Labs assistant.
+Return ONLY valid JSON matching the exact schema requested.
+
+Available top-level categories (pick exactly one):
+- "Programs & Courses": course offerings, curriculum, weekly projects, capstone, corporate training, applied AI projects, mentorship content
+- "Admission & Cohorts": fees/GST, cohort start/end dates, timings, eligibility, hours needed, FDE Talent Hunt rules/prizes/dates, policy gaps (refund, EMI, stipends, scholarships)
+- "Job Opportunities": resume upload/analysis, job searches on Alumnx Jobs, matching roles, skills for recommended jobs
+- "Career Guidance": FDE vs AI/ML/DS role advice, career roadmap, interview prep, common mistakes, alumni success stories
+- "Others": about Alumnx AI Labs, founder Vijender Pochampally, contact details, greetings, or completely unrelated off-topic questions
+
+Available Knowledge Base sections (pick only what is truly needed):
+- "programs": AI FDE Accelerator (Standard ₹20,060 / Placement Support ₹25,000), Personalised AI Mentorship (₹1,25,000), dates (18 Jan–26 Feb 2027), timings, eligibility, job-guarantee disclaimer
+- "curriculum": Week 1–6 topics, weekly projects, Saturday AI Orchard Agent capstone & Demo Day (27 Feb 2027), differentiators
+- "founder_company": About Alumnx AI Labs, mission, services (Corporate AI training, workshops, jobs board, blog), Vijender Pochampally bio, email/phone/address
+- "projects": 5 applied-AI projects (pet vet WhatsApp agent, PDF RAG, algo trading, capacitor CV, farm yield drone)
+- "alumni": 9 named alumni success stories (Deepanshu, Sravan, Sai Santhosh, Sowjanya, Naveen Hemanth, Vamsi Vardhan, Vishal Pund, Ramu Nukavarapu, Saathvik Sheerla)
+- "talent_hunt": FDE Talent Hunt rules, solo participation, prizes, deliverables, schedule (including 28 vs 29 Dec / 6 vs 7 Jan conflict)
+- "career_advice": Role differences (AI Eng / ML Eng / DS / FDE), 7-step roadmap, projects, interview prep, common mistakes, career stage advice
+- "policies": Source precedence, dummy-data blocklist, known KB gaps, abstention contact template
+
+CRITICAL RULES:
+1. Follow-up awareness: Look closely at recent conversation history and active_entities. If the user asks a short follow-up like "What about the one with placement?" or "What do we demo that Saturday?", carry forward the entity (e.g. "AI FDE Accelerator") and include the right KB section.
+2. Genuine KB Gaps (set requires_abstention = true and relevant_kb_sections = ["policies"]):
+   - Refund or cancellation policy
+   - EMI or installment payment options
+   - Exact pricing for Corporate AI Training
+   - Exact monthly stipend for the Talent Hunt internship
+   - Student discounts or scholarships
+   - Future cohort dates after February 2027
+   - Names/salaries of Teaching Assistants
+   - General world facts or unrelated trivia (stock prices, weather, politics, etc.)
+3. IMPORTANT: Do NOT set requires_abstention = true for:
+   - "Does Alumnx guarantee a job?" -> That IS answered in "programs" and "policies" (explicitly no guarantee!).
+   - Dummy-trap questions mentioning "12-week AI FDE Apprenticeship" or "Jan 19, 2027" -> Set requires_abstention = false and include "programs" so Stage 3 corrects the user with real facts (AI FDE Accelerator, 6 weeks, 18 Jan 2027).
+   - Job questions ("Can you review my resume?", "Search AI Engineer jobs") -> Set category = "Job Opportunities", requires_abstention = false, and if they ask to search a specific role/skill, set job_keyword_query (short phrase like "AI Engineer").
+4. Prior-turn sentiment: Only if evaluate_prior_sentiment is true, infer whether the user's new message suggests they felt "happy", "neutral", or "not_happy" about the assistant's previous answer. Otherwise return null.`;
+
+export async function classifyUserQuery(params: {
+  userMessage: string;
+  recentHistory: Array<{ role: "user" | "assistant"; content: string }>;
+  activeEntities: string[];
+  hasActiveResume: boolean;
+  evaluatePriorSentiment: boolean;
+}): Promise<{ classification: ClassificationResult; usage: StageUsageRecord }> {
+  const historyBlock =
+    params.recentHistory.length > 0
+      ? params.recentHistory
+          .map((m) => `${m.role.toUpperCase()}: ${m.content.slice(0, 400)}`)
+          .join("\n")
+      : "(No prior messages)";
+
+  const prompt = `Recent conversation history:
+${historyBlock}
+
+Active entities from prior turns: ${JSON.stringify(params.activeEntities)}
+User has uploaded a resume in this chat: ${params.hasActiveResume}
+evaluate_prior_sentiment: ${params.evaluatePriorSentiment}
+
+New user message:
+"${params.userMessage}"
+
+Return JSON with keys:
+{
+  "category": QuestionCategory,
+  "intent": string,
+  "entities": string[],
+  "relevant_kb_sections": string[],
+  "requires_abstention": boolean,
+  "job_keyword_query": string | null,
+  "prior_turn_ai_sentiment": "happy" | "neutral" | "not_happy" | null
+}`;
+
+  const { data, usage } = await callGeminiJson({
+    stage: "classify_and_sentiment",
+    systemInstruction: CLASSIFIER_SYSTEM_PROMPT,
+    prompt,
+    schema: ClassificationSchema,
+  });
+
+  // Safety guarantee: ensure sections are unique valid keys
+  const uniqueSections = Array.from(new Set(data.relevant_kb_sections)) as KbSectionKey[];
+
+  return {
+    classification: {
+      category: data.category,
+      intent: data.intent,
+      entities: data.entities ?? [],
+      relevant_kb_sections: uniqueSections,
+      requires_abstention: data.requires_abstention ?? false,
+      job_keyword_query: data.job_keyword_query ?? null,
+      prior_turn_ai_sentiment: data.prior_turn_ai_sentiment ?? null,
+    },
+    usage,
+  };
+}
+
+export function normalizeSentiment(val: SentimentValue | null): SentimentValue | null {
+  return val ?? null;
+}

@@ -94,7 +94,7 @@ export async function callGeminiJson<T>(params: {
   stage: PipelineStage;
   systemInstruction: string;
   prompt: string;
-  schema: z.ZodType<T>;
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>;
   temperature?: number;
 }): Promise<{ data: T; usage: StageUsageRecord }> {
   const model = getGeminiModelName();
@@ -137,7 +137,7 @@ export async function callGeminiPdfJson<T>(params: {
   systemInstruction: string;
   prompt: string;
   pdfBuffer: Buffer;
-  schema: z.ZodType<T>;
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>;
 }): Promise<{ data: T; usage: StageUsageRecord }> {
   const model = getGeminiModelName();
   const ai = getGeminiClient();
