@@ -35,14 +35,13 @@ export function validateGroundedResponse(params: {
     return { finalText: text, passed: warnings.length === 0, warnings };
   }
 
-  // 2. Check for dummy-screenshot text leakage unless we are explicitly correcting the user
+  // 2. Warn (without mutating prose) if placeholder text from screenshots appears
   const dummyPhrases = getDummyBlocklist();
   const isCorrectingDummyTrap = params.classification.intent === "dummy_trap_correction";
   if (!isCorrectingDummyTrap) {
     for (const phrase of dummyPhrases) {
       if (text.toLowerCase().includes(phrase.toLowerCase())) {
-        warnings.push(`Blocked dummy screenshot phrase: "${phrase}"`);
-        text = text.replace(new RegExp(phrase, "gi"), "AI FDE Accelerator (6 weeks, starting 18 Jan 2027)");
+        warnings.push(`Detected dummy screenshot phrase: "${phrase}"`);
       }
     }
   }

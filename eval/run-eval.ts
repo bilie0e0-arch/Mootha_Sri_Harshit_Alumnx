@@ -69,7 +69,7 @@ async function main() {
   let totalTokens = 0;
   let totalCostUsd = 0;
 
-  const failures: Array<{ id: string; bucket: string; detail: string }> = [];
+  const failures: Array<{ id: string; bucket: string; detail: string; replyPreview?: string }> = [];
 
   console.log(`\nRunning ${cases.length} evaluation cases...\n`);
 
@@ -159,6 +159,7 @@ async function main() {
           id: testCase.id,
           bucket: "Unsupported Answer / Fact Miss",
           detail: `missing=[${missingRequired.join(", ")}], forbidden=[${leakedForbidden.join(", ")}]`,
+          replyPreview: finalOutput.replyText.replace(/\s+/g, " ").slice(0, 220),
         });
       }
     }
@@ -179,6 +180,9 @@ async function main() {
     console.log(`Failures (${failures.length}):`);
     for (const f of failures) {
       console.log(`  - [${f.id}] (${f.bucket}): ${f.detail}`);
+      if (f.replyPreview) {
+        console.log(`      reply: "${f.replyPreview}"`);
+      }
     }
   } else {
     console.log(`All 45 cases passed across all 4 failure-mode checks!`);

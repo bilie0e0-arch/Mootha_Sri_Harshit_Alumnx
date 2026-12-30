@@ -13,6 +13,7 @@ import { searchJobsByKeywordMcp, searchJobsByResumeMcp, type RawPortalJob } from
 import { parseResumeBuffer } from "@/lib/resume/parser";
 import { rankJobsForProfile } from "@/lib/resume/ranker";
 import {
+  checkGlobalDailyCap,
   checkVisitorRateLimit,
   getSupabaseAdmin,
   recordStageUsageAndTotals,
@@ -39,10 +40,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Please attach a PDF or Word (.docx) resume." }, { status: 400 });
     }
 
-    const rate = await checkVisitorRateLimit(visitorId);
-    if (!rate.allowed) {
+    const [rate, globalAllowed] = await Promise.all([
+      checkVisitorRateLimit(visitorId),
+      checkGlobalDailyCap(),
+    ]);
+    if (!rate.allowed || !globalAllowed) {
       return NextResponse.json(
-        { error: "Hourly request limit reached. Please try again later." },
+        { error: "Request limit reached right now. Please try again later." },
         { status: 429 }
       );
     }
@@ -133,6 +137,8 @@ export async function POST(req: Request) {
     const queryTokensOut = usageStages.reduce((sum, s) => sum + s.outputTokens, 0);
     const queryCostUsd = Number(usageStages.reduce((sum, s) => sum + s.costUsd, 0).toFixed(6));
 
+    const initialSentiment = rankedJobs.length > 0 ? "happy" : "neutral";
+
     const { data: savedAssistantMsg, error: botErr } = await supabase
       .from("messages")
       .insert({
@@ -142,6 +148,7 @@ export async function POST(req: Request) {
         message_type: rankedJobs.length > 0 ? "job_recommendations" : "text",
         question_category: "Job Opportunities",
         intent: "resume_job_recommendations",
+        ai_sentiment: initialSentiment,
         metadata: {
           jobs: rankedJobs,
           resumeProfile: profile,
@@ -158,10 +165,14 @@ export async function POST(req: Request) {
       throw new Error(`Failed to save job recommendation message: ${botErr?.message}`);
     }
 
-    // Save extracted profile on the conversation so follow-up questions know the user's skills
+    // Save extracted profile + baseline AI sentiment on the conversation
     await supabase
       .from("conversations")
-      .update({ active_resume_profile: profile })
+      .update({
+        active_resume_profile: profile,
+        final_sentiment: initialSentiment,
+        sentiment_source: "ai_evaluated",
+      })
       .eq("id", conversationId);
 
     await recordStageUsageAndTotals({

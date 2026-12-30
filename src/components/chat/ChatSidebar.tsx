@@ -8,7 +8,7 @@
  */
 
 import Link from "next/link";
-import { BarChart3, LogOut, MessageSquarePlus, ShieldCheck, User } from "lucide-react";
+import { BarChart3, LogOut, MessageSquarePlus, ShieldCheck, Trash2, User } from "lucide-react";
 import type { AuthUser, ConversationRecord } from "@/types";
 
 interface ChatSidebarProps {
@@ -16,6 +16,7 @@ interface ChatSidebarProps {
   conversations: ConversationRecord[];
   activeConversationId: string | null;
   onSelectConversation: (id: string) => void;
+  onDeleteConversation: (id: string) => void;
   onNewChat: () => void;
   onLogout: () => void;
 }
@@ -31,6 +32,7 @@ export function ChatSidebar({
   conversations,
   activeConversationId,
   onSelectConversation,
+  onDeleteConversation,
   onNewChat,
   onLogout,
 }: ChatSidebarProps) {
@@ -116,35 +118,47 @@ export function ChatSidebar({
             const totalTokens = (conv.total_input_tokens ?? 0) + (conv.total_output_tokens ?? 0);
 
             return (
-              <button
+              <div
                 key={conv.id}
-                type="button"
-                onClick={() => onSelectConversation(conv.id)}
-                className={`flex w-full flex-col gap-1 border-b border-gray-100 px-4 py-3 text-left transition ${
+                className={`group flex w-full items-center justify-between border-b border-gray-100 px-4 py-3 transition ${
                   isActive ? "bg-[#f0f2f5]" : "hover:bg-gray-50"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-gray-900">
-                    {conv.title}
-                  </span>
-                  <span className="shrink-0 text-[11px] text-gray-400">
-                    {new Date(conv.updated_at).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                    })}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-gray-500">
-                  <span>
-                    {totalTokens.toLocaleString()} tok &middot; $
-                    {Number(conv.total_cost_usd ?? 0).toFixed(4)}
-                  </span>
-                  {conv.final_sentiment && (
-                    <span>{MOOD_EMOJI[conv.final_sentiment] ?? ""}</span>
-                  )}
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectConversation(conv.id)}
+                  className="flex min-w-0 flex-1 flex-col gap-1 text-left"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium text-gray-900">
+                      {conv.title}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-gray-400">
+                      {new Date(conv.updated_at).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-gray-500">
+                    <span>
+                      {totalTokens.toLocaleString()} tok &middot; $
+                      {Number(conv.total_cost_usd ?? 0).toFixed(4)}
+                    </span>
+                    {conv.final_sentiment && (
+                      <span>{MOOD_EMOJI[conv.final_sentiment] ?? ""}</span>
+                    )}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteConversation(conv.id)}
+                  title="Delete chat and clear resume data"
+                  className="ml-2 shrink-0 rounded p-1.5 text-gray-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             );
           })
         )}

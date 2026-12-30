@@ -32,10 +32,44 @@ export interface ChatPipelineOutput {
   usageStages: StageUsageRecord[];
 }
 
+// Deterministic fast path for simple 1-2 word greetings & acknowledgements (0 LLM tokens)
+const SIMPLE_GREETING_RE = /^(hi+|hello+|hey+|good\s*(morning|afternoon|evening)|namaste)[!.\s]*$/i;
+const SIMPLE_THANKS_RE = /^(thanks|thank\s*you|ty|ok+|okay|cool|got\s*it|bye)[!.\s]*$/i;
+
 export async function runChatPipeline(input: ChatPipelineInput): Promise<ChatPipelineOutput> {
   const usageStages: StageUsageRecord[] = [];
+  const trimmed = input.userMessage.trim();
 
-  // Stage 1: Understand category, sub-intent, entities, and prior-turn mood
+  if (SIMPLE_GREETING_RE.test(trimmed) || SIMPLE_THANKS_RE.test(trimmed)) {
+    const isThanks = SIMPLE_THANKS_RE.test(trimmed);
+    const replyText = isThanks
+      ? "You're welcome! Let me know if you have questions about Alumnx AI Labs programs or want to upload your PDF/Word resume for job matches."
+      : "Hi! I'm the Alumnx AI Labs Assistant. Ask me about our AI FDE Accelerator, curriculum, fees, or upload your PDF/Word resume to find matching jobs.";
+
+    return {
+      replyText,
+      classification: {
+        category: "Others",
+        intent: isThanks ? "acknowledgement" : "greeting",
+        entities: input.activeEntities,
+        relevant_kb_sections: [],
+        requires_abstention: false,
+        job_keyword_query: null,
+        prior_turn_ai_sentiment: input.evaluatePriorSentiment
+          ? isThanks
+            ? "happy"
+            : "neutral"
+          : null,
+        current_turn_ai_sentiment: isThanks ? "happy" : "neutral",
+      },
+      retrievedSections: [],
+      validation: { finalText: replyText, passed: true, warnings: [] },
+      liveJobs: [],
+      usageStages: [],
+    };
+  }
+
+  // Stage 1: Understand category, sub-intent, entities, and prior/current mood
   const { classification, usage: stage1Usage } = await classifyUserQuery({
     userMessage: input.userMessage,
     recentHistory: input.recentHistory,

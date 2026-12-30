@@ -14,6 +14,7 @@ import { getSessionUser } from "@/lib/auth";
 import { buildCacheKey, getCachedPayload, setCachedPayload } from "@/lib/cache";
 import { searchJobsByKeywordMcp } from "@/lib/mcp/alumnxClient";
 import {
+  checkGlobalDailyCap,
   checkVisitorRateLimit,
   getSupabaseAdmin,
   recordStageUsageAndTotals,
@@ -49,11 +50,14 @@ export async function POST(req: Request) {
     const { message } = parsed.data;
     let { conversationId } = parsed.data;
 
-    // Protect free Gemini API credits from sudden burst spam
-    const rate = await checkVisitorRateLimit(visitorId);
-    if (!rate.allowed) {
+    // Protect free Gemini API credits with both per-user and global daily caps
+    const [rate, globalAllowed] = await Promise.all([
+      checkVisitorRateLimit(visitorId),
+      checkGlobalDailyCap(),
+    ]);
+    if (!rate.allowed || !globalAllowed) {
       return NextResponse.json(
-        { error: "Hourly message limit reached. Please wait a little before sending more queries." },
+        { error: "Message limit reached right now. Please try again later." },
         { status: 429 }
       );
     }
@@ -141,11 +145,21 @@ export async function POST(req: Request) {
           requires_abstention: false,
           job_keyword_query: null,
           prior_turn_ai_sentiment: null,
+          current_turn_ai_sentiment: "neutral",
         },
         retrievedSections: [],
         validation: { finalText: cachedFaq.replyText, passed: true, warnings: [] },
         liveJobs: cachedFaq.liveJobs ?? [],
-        usageStages: [],
+        usageStages: [
+          {
+            stage: "faq_cache_hit",
+            model: "cache",
+            inputTokens: 0,
+            outputTokens: 0,
+            costUsd: 0,
+            latencyMs: 0,
+          },
+        ],
       };
     } else {
       // Run the 4-stage pipeline (with optional live MCP keyword search for job queries)
@@ -240,7 +254,8 @@ export async function POST(req: Request) {
       result.usageStages.reduce((sum, s) => sum + s.costUsd, 0).toFixed(6)
     );
 
-    // 6. Save the assistant's grounded response
+    // 6. Save the assistant's grounded response with baseline AI sentiment
+    // (refined on the next turn if user replies, or overridden if human clicks feedback)
     const { data: savedAssistantMsg, error: botInsertErr } = await supabase
       .from("messages")
       .insert({
@@ -250,6 +265,7 @@ export async function POST(req: Request) {
         message_type: result.liveJobs.length > 0 ? "job_recommendations" : "text",
         question_category: result.classification.category,
         intent: result.classification.intent,
+        ai_sentiment: result.classification.current_turn_ai_sentiment,
         metadata: {
           usageStages: result.usageStages,
           queryTokensIn,
@@ -264,6 +280,17 @@ export async function POST(req: Request) {
 
     if (botInsertErr || !savedAssistantMsg) {
       throw new Error(`Failed to save assistant message: ${botInsertErr?.message}`);
+    }
+
+    // Set conversation-level AI sentiment if human hasn't explicitly rated this chat yet
+    if (conversation.sentiment_source !== "human_provided") {
+      await supabase
+        .from("conversations")
+        .update({
+          final_sentiment: result.classification.current_turn_ai_sentiment,
+          sentiment_source: "ai_evaluated",
+        })
+        .eq("id", conversationId);
     }
 
     // 7. Save active entities for future follow-ups + update conversation totals

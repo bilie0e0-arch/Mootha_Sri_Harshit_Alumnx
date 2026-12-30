@@ -43,6 +43,9 @@ export const ClassificationSchema = z.object({
     .enum(["happy", "neutral", "not_happy"])
     .nullable()
     .default(null),
+  current_turn_ai_sentiment: z
+    .enum(["happy", "neutral", "not_happy"])
+    .default("neutral"),
 });
 
 export type ClassificationResult = z.infer<typeof ClassificationSchema>;
@@ -86,7 +89,12 @@ CRITICAL RULES:
    - "Does Alumnx guarantee a job?" -> That IS answered in "programs" and "policies" (explicitly no guarantee!).
    - Dummy-trap questions mentioning "12-week AI FDE Apprenticeship" or "Jan 19, 2027" -> Set requires_abstention = false and include "programs" so Stage 3 corrects the user with real facts (AI FDE Accelerator, 6 weeks, 18 Jan 2027).
    - Job questions ("Can you review my resume?", "Search AI Engineer jobs") -> Set category = "Job Opportunities", requires_abstention = false. When asking to upload/review a resume, set intent = "resume_upload_prompt". When asking to search a role/skill, set intent = "keyword_job_search" and job_keyword_query = short phrase (e.g. "AI Engineer").
-5. Prior-turn sentiment: Only if evaluate_prior_sentiment is true, infer whether the user's new message suggests they felt "happy", "neutral", or "not_happy" about the assistant's previous answer. Otherwise return null.`;
+5. Sentiment Evaluation Rubric (do NOT lazily default everything to "neutral"):
+   - "happy": user shows appreciation/gratitude ("thanks", "great", "awesome", "helpful", "got it"), enthusiasm ("nice, how do I join?", "cool, check my resume"), or constructive positive engagement.
+   - "not_happy": user pushes back, expresses frustration/confusion ("that's wrong", "didn't answer my question", "not helpful", "too expensive", "useless", "still confused"), or repeats an unanswered question impatiently.
+   - "neutral": plain, matter-of-fact transactional question with neither warmth nor frustration ("What is the fee?", "Where is the office?").
+   - Set "prior_turn_ai_sentiment" (only when evaluate_prior_sentiment is true) judging how satisfied the user seems with the assistant's previous answer. Otherwise null.
+   - Always set "current_turn_ai_sentiment" judging the user's current tone/engagement level so even 1-message chats receive a fair sentiment score.`;
 
 export async function classifyUserQuery(params: {
   userMessage: string;
@@ -120,7 +128,8 @@ Return JSON with keys:
   "relevant_kb_sections": string[],
   "requires_abstention": boolean,
   "job_keyword_query": string | null,
-  "prior_turn_ai_sentiment": "happy" | "neutral" | "not_happy" | null
+  "prior_turn_ai_sentiment": "happy" | "neutral" | "not_happy" | null,
+  "current_turn_ai_sentiment": "happy" | "neutral" | "not_happy"
 }`;
 
   const { data, usage } = await callGeminiJson({
@@ -142,6 +151,7 @@ Return JSON with keys:
       requires_abstention: data.requires_abstention ?? false,
       job_keyword_query: data.job_keyword_query ?? null,
       prior_turn_ai_sentiment: data.prior_turn_ai_sentiment ?? null,
+      current_turn_ai_sentiment: data.current_turn_ai_sentiment ?? "neutral",
     },
     usage,
   };

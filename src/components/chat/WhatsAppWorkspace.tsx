@@ -111,6 +111,23 @@ export function WhatsAppWorkspace() {
     setMobileShowSidebar(false);
   };
 
+  const handleDeleteConversation = async (convId: string) => {
+    try {
+      const res = await fetch(
+        `/api/conversations?conversationId=${encodeURIComponent(convId)}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) return;
+      if (activeConversation?.id === convId) {
+        setActiveConversation(null);
+        setMessages([]);
+      }
+      loadConversationsList();
+    } catch {
+      // Ignore silently
+    }
+  };
+
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? inputText).trim();
     if (!text || !authUser || isSending) return;
@@ -277,6 +294,7 @@ export function WhatsAppWorkspace() {
           conversations={conversations}
           activeConversationId={activeConversation?.id ?? null}
           onSelectConversation={(id) => loadSingleConversation(id)}
+          onDeleteConversation={handleDeleteConversation}
           onNewChat={handleNewChat}
           onLogout={handleLogout}
         />

@@ -9,10 +9,17 @@
 import crypto from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
+// Bump this version whenever KB files or responder prompts change so stale answers auto-expire
+const KB_CACHE_VERSION = "v2";
+
 export function buildCacheKey(prefix: string, rawInput: string): string {
   const normalized = rawInput.trim().toLowerCase().replace(/\s+/g, " ");
-  const hash = crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 24);
-  return `${prefix}:${hash}`;
+  const hash = crypto
+    .createHash("sha256")
+    .update(`${KB_CACHE_VERSION}:${normalized}`)
+    .digest("hex")
+    .slice(0, 24);
+  return `${prefix}:${KB_CACHE_VERSION}:${hash}`;
 }
 
 export async function getCachedPayload<T>(cacheKey: string): Promise<T | null> {

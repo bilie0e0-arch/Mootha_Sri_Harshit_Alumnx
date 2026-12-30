@@ -35,7 +35,7 @@ function isRetryableGeminiError(err: unknown): boolean {
   );
 }
 
-const GEMINI_CALL_TIMEOUT_MS = 20_000;
+const GEMINI_CALL_TIMEOUT_MS = 10_000;
 
 /**
  * Safely extracts and parses JSON even if the model wraps it in markdown fences
@@ -60,8 +60,8 @@ function safeParseModelJson(rawText: string): unknown {
 }
 
 /**
- * Retries transient Gemini 503/429 spikes with brief backoff, and switches to the
- * fallback Flash model on the final attempt if the primary model stays overloaded.
+ * Retries transient Gemini 503/429/timeout/JSON spikes once on the fallback
+ * Flash model (10s + 10s max), keeping multi-stage routes safely under Vercel's 60s cap.
  */
 async function withGeminiRetry<T>(
   primaryModel: string,
@@ -69,8 +69,7 @@ async function withGeminiRetry<T>(
 ): Promise<{ result: T; usedModel: string }> {
   const attempts = [
     { model: primaryModel, delayMs: 0 },
-    { model: primaryModel, delayMs: 1200 },
-    { model: getFallbackModelName(primaryModel), delayMs: 2000 },
+    { model: getFallbackModelName(primaryModel), delayMs: 600 },
   ];
 
   let lastErr: unknown;
@@ -84,7 +83,7 @@ async function withGeminiRetry<T>(
         fn(attempt.model),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new Error("Gemini request timeout (20s)")),
+            () => reject(new Error("Gemini request timeout (10s)")),
             GEMINI_CALL_TIMEOUT_MS
           );
         }),
@@ -116,8 +115,8 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 /**
- * Pulls exact input/output token counts from Gemini's response and turns them
- * into a standardized StageUsageRecord for our Supabase cost ledger.
+ * Pulls exact input, output, AND thinking token counts from Gemini's response
+ * (thinking tokens are billed at output rate) for accurate USD cost accounting.
  */
 function buildUsageRecord(
   stage: PipelineStage,
@@ -126,10 +125,12 @@ function buildUsageRecord(
   usageMetadata?: {
     promptTokenCount?: number;
     candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
   }
 ): StageUsageRecord {
   const inputTokens = usageMetadata?.promptTokenCount ?? 0;
-  const outputTokens = usageMetadata?.candidatesTokenCount ?? 0;
+  const outputTokens =
+    (usageMetadata?.candidatesTokenCount ?? 0) + (usageMetadata?.thoughtsTokenCount ?? 0);
   const costUsd = calculateTokenCostUsd(model, inputTokens, outputTokens);
 
   return {
@@ -188,6 +189,9 @@ export async function callGeminiJson<T>(params: {
   const ai = getGeminiClient();
   const startedAt = Date.now();
 
+  let extraPromptTokens = 0;
+  let extraOutputTokens = 0;
+
   const { result: parsedOut, usedModel } = await withGeminiRetry(model, async (m) => {
     const response = await ai.models.generateContent({
       model: m,
@@ -198,13 +202,30 @@ export async function callGeminiJson<T>(params: {
         responseMimeType: "application/json",
       },
     });
-    const parsed = safeParseModelJson(response.text ?? "{}");
-    const validated = params.schema.parse(parsed);
-    return { validated, usageMetadata: response.usageMetadata };
+    const meta = response.usageMetadata as
+      | { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number }
+      | undefined;
+
+    try {
+      const parsed = safeParseModelJson(response.text ?? "{}");
+      const validated = params.schema.parse(parsed);
+      return { validated, usageMetadata: meta };
+    } catch (err) {
+      // Count tokens consumed on retried JSON attempts so cost tracking stays honest
+      extraPromptTokens += meta?.promptTokenCount ?? 0;
+      extraOutputTokens +=
+        (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0);
+      throw err;
+    }
   });
 
   const latencyMs = Date.now() - startedAt;
-  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, parsedOut.usageMetadata);
+  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, {
+    promptTokenCount: (parsedOut.usageMetadata?.promptTokenCount ?? 0) + extraPromptTokens,
+    candidatesTokenCount:
+      (parsedOut.usageMetadata?.candidatesTokenCount ?? 0) + extraOutputTokens,
+    thoughtsTokenCount: parsedOut.usageMetadata?.thoughtsTokenCount ?? 0,
+  });
 
   return { data: parsedOut.validated, usage };
 }

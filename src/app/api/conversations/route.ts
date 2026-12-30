@@ -66,3 +66,38 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Failed to load conversations." }, { status: 500 });
   }
 }
+
+/**
+ * Deletes a single conversation (plus its messages, logs, and saved resume profile)
+ * owned by the currently signed-in user.
+ */
+export async function DELETE(req: Request) {
+  try {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const conversationId = searchParams.get("conversationId");
+    if (!conversationId) {
+      return NextResponse.json({ error: "conversationId is required." }, { status: 400 });
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { error } = await supabase
+      .from("conversations")
+      .delete()
+      .eq("id", conversationId)
+      .eq("visitor_id", user.id);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Error in DELETE /api/conversations:", err);
+    return NextResponse.json({ error: "Failed to delete conversation." }, { status: 500 });
+  }
+}

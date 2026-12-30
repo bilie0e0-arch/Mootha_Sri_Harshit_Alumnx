@@ -131,3 +131,40 @@ export async function checkVisitorRateLimit(
     remaining: Math.max(0, maxRequestsPerHour - (existing.request_count + 1)),
   };
 }
+
+/**
+ * Global 24-hour cap across ALL accounts (protects credits even if strangers
+ * create multiple registered or guest accounts).
+ */
+export async function checkGlobalDailyCap(maxRequestsPerDay = 600): Promise<boolean> {
+  const supabase = getSupabaseAdmin();
+  const now = new Date();
+  const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const globalKey = "__global_daily__";
+
+  const { data: existing } = await supabase
+    .from("rate_limits")
+    .select("visitor_id, window_start, request_count")
+    .eq("visitor_id", globalKey)
+    .maybeSingle();
+
+  if (!existing || new Date(existing.window_start) < oneDayAgo) {
+    await supabase.from("rate_limits").upsert({
+      visitor_id: globalKey,
+      window_start: now.toISOString(),
+      request_count: 1,
+    });
+    return true;
+  }
+
+  if (existing.request_count >= maxRequestsPerDay) {
+    return false;
+  }
+
+  await supabase
+    .from("rate_limits")
+    .update({ request_count: existing.request_count + 1 })
+    .eq("visitor_id", globalKey);
+
+  return true;
+}

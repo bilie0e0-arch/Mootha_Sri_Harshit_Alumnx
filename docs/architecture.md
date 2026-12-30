@@ -1,18 +1,18 @@
 <!--
   What this file does:
-  Clean Agent Architecture Flowchart and Design Rationale for the Alumnx AI FDE Talent Hunt
+  Final Agent Architecture Flowchart and Design Rationale for the Alumnx AI FDE Talent Hunt
   (ready to attach or summarize for the Architecture Submission Form).
 -->
 
-# Alumnx AI Labs — FDE Conversational Agent Architecture
+# Alumnx AI Labs — FDE Conversational Agent Architecture (v3.0)
 
 ## 1. Customer Problem Statement
 Alumnx AI Labs needs a single web-based **WhatsApp-style AI Assistant** that:
 1. Answers prospective learners' questions **accurately and strictly from the Alumnx Knowledge Base** without making up prices, dates, or guarantees.
-2. Remembers conversations across turns and across visits.
-3. Accepts **PDF / Word resumes** in chat, connects to the **Alumnx Jobs MCP server**, and **re-ranks** jobs with clear match reasons rather than dumping raw results.
-4. Tracks **stage-wise tokens and USD cost** per query and per conversation.
-5. Collects **explicit user feedback** (`Happy / Neutral / Not happy`), infers **AI sentiment** when users don't click, keeps both strictly separate, and visualizes everything in an **Analytics Dashboard**.
+2. Remembers conversations across turns and across visits per user profile.
+3. Accepts **PDF / Word (`.docx`) resumes** in chat, connects to the **Alumnx Jobs MCP server**, and **re-ranks** jobs with clear match reasons rather than dumping raw results.
+4. Tracks **stage-wise tokens (including thinking tokens) and USD cost** per query and per conversation.
+5. Collects **explicit user feedback** (`Happy / Neutral / Not happy`), infers **AI sentiment** whenever human feedback is missing, keeps both strictly separate, and visualizes everything in an **Admin-protected Analytics Dashboard**.
 
 ---
 
@@ -20,40 +20,31 @@ Alumnx AI Labs needs a single web-based **WhatsApp-style AI Assistant** that:
 
 ```mermaid
 flowchart TD
-    U["User in WhatsApp Web UI (/)"] -->|Text Question| C1
-    U -->|Upload PDF / DOCX <= 4 MB| R1
-    U -->|Click Happy / Neutral / Not happy| FB["POST /api/feedback -> Save Human Feedback"]
-    ADMIN["Alumnx Team (/analytics)"] -->|"GET /api/analytics"| DB[("Supabase PostgreSQL")]
+    U["User / Student (WhatsApp Chat UI)"] --> AUTH["Auth & RBAC (scrypt + HMAC-SHA256 Cookie)"]
+    ADMIN["Alumnx Admin (/analytics)"] --> AUTH
 
-    subgraph S1["Scope 1: 4-Stage Knowledge-Grounded Chat (/api/chat)"]
-        C1["Stage 1: Gemini Intent, Entity & Prior-Mood Classifier<br/>(5 categories + sub-intent + follow-up context)"]
-        C2["Stage 2: Deterministic Retrieval Controller<br/>(Loads intact JSON/Markdown KB sections; checks conflicts & gaps)"]
-        C3["Stage 3: Gemini Grounded Response Generator<br/>(Strict KB-only facts, or polite abstention)"]
-        C4["Stage 4: Policy & Grounding Guard<br/>(Blocks dummy dates/fees, checks job-guarantee disclaimer)"]
-        C1 --> C2 --> C3 --> C4
-    end
+    AUTH -->|"User / Demo / Admin: Text Query"| CHAT_API["POST /api/chat (Per-User + Global Daily Cap)"]
+    AUTH -->|"Upload PDF / DOCX <= 4 MB"| RES_API["POST /api/resume (In-Memory Parse)"]
+    AUTH -->|"Delete Chat / Wipe Resume"| DEL_API["DELETE /api/conversations"]
+    AUTH -->|"Click Happy / Neutral / Not happy"| FB_API["POST /api/feedback"]
+    AUTH -->|"Admin Only (403 for Users)"| ANA_API["GET /api/analytics"]
 
-    subgraph S2["Scope 2: Resume & Safe MCP Job Matcher (/api/resume)"]
-        R1["Stage 1: Extract Profile JSON<br/>(Gemini PDF Reader / Mammoth DOCX)"]
-        R2["Stage 2: Parallel MCP Job Search<br/>(search_jobs_by_resume + search_jobs_by_keyword; post_job BLOCKED)"]
-        R3["Stage 3: Custom Scoring & Re-Ranker<br/>(Deduplicate, score skill/experience fit, explain match & gaps)"]
-        R4["Stage 4: Portal Link Integrity Check<br/>(Exact View Job URLs + save active profile for follow-ups)"]
-        R1 --> R2 --> R3 --> R4
-    end
-
-    MCP[("Alumnx Jobs MCP Server<br/>https://api.alumnx.com/mcp/...")]
-    R2 <--> MCP
-    C2 -.->|Optional keyword job follow-up| MCP
-
-    C1 -->|Tokens + Cost| LOG["Stage-Wise Token & Cost Ledger"]
-    C3 -->|Tokens + Cost| LOG
-    R1 -->|Tokens + Cost| LOG
-    R3 -->|Tokens + Cost| LOG
-
+    CHAT_API --> CACHE["Versioned TTL Cache (kb_faq v2 / mcp_keyword)"]
+    CACHE -->|"Hit: 0 tok, $0.00 + audit log"| DB[("Supabase PostgreSQL (6 Tables via HTTPS)")]
+    CACHE -->|"Miss (0-tok greeting check first)"| C1["Stage 1: Intent, Entities, Sections & Current/Prior Mood (Gemini JSON)"]
+    C1 --> C2["Stage 2: Deterministic Intact KB Loader (8 JSON/MD Files)"]
+    C2 --> C3["Stage 3: Grounded Reply or 0-Token Abstention (Gemini)"]
+    C3 --> C4["Stage 4: Non-Mutating Policy & Grounding Guard"]
     C4 --> DB
-    R4 --> DB
-    FB --> DB
-    LOG --> DB
+
+    RES_API --> R1["Stage 1: Extract Profile JSON (Gemini PDF / Mammoth DOCX)"]
+    R1 --> R2["Stage 2: Parallel Alumnx MCP (search_jobs_by_resume + keyword; post_job BLOCKED)"]
+    R2 --> R3["Stage 3: Deduplicate, Score Top 12 & Re-Rank Top 5 (Exact Portal URLs)"]
+    R3 --> DB
+
+    MCP[("Alumnx Jobs MCP Server")] <--> R2
+    FB_API --> DB
+    ANA_API --> DB
 ```
 
 ---
@@ -62,8 +53,8 @@ flowchart TD
 
 | Decision | Choice | Why This Works Best |
 | :--- | :--- | :--- |
-| **Knowledge Base Retrieval** | **Typed JSON + Section Markdown** (no Vector DB) | The KB is 17 pages where prices, GST, weekly tables, and alumni quotes belong together. Deterministic section loading avoids table-splitting hallucinations and reduces token cost. |
-| **Backend & LLM SDK** | **Next.js (TypeScript) + Official `@google/genai` SDK** | Single serverless deployment on Vercel (zero spin-down sleep) and direct access to exact `usageMetadata` per stage without heavy framework wrappers. |
-| **Database** | **Supabase PostgreSQL (4 tables)** | Persists cross-session chats, stage-wise token/cost logs, and cleanly separates `human_feedback` vs. `ai_sentiment` over HTTPS. |
-| **MCP Security** | **Whitelisted Client Wrapper** | Exposes only `search_jobs_by_resume` and `search_jobs_by_keyword`; `post_job` is never registered or callable. Keys & personal MCP URL stay strictly in env vars. |
-| **Quality Assurance** | **45-Question Eval Dataset** | Evaluates 4 distinct failure modes (`Classification`, `Retrieval`, `Unsupported Answers`, `Genuine KB Gaps`) before UI build. |
+| **Knowledge Base Retrieval** | **Typed JSON + Section Markdown** (no Vector DB) | The KB is 17 pages where prices, GST, weekly tables, and alumni quotes belong together. Deterministic section loading avoids table-splitting hallucinations, runs in 0ms, and cuts input tokens ~60–70%. |
+| **Backend & LLM SDK** | **Next.js (TypeScript) + Official `@google/genai` SDK** | Single serverless deployment on Vercel (zero spin-down sleep), direct access to `usageMetadata` (including thinking tokens), and `10s × 2` retry/fallback inside Vercel's 60s limit. |
+| **Database & Caching** | **Supabase PostgreSQL (6 tables via HTTPS)** | Persists private per-user chats, stage-wise token/cost logs, `human_feedback` vs `ai_sentiment`, rate limits (per-user + global daily cap), and versioned TTL caching. |
+| **MCP Security** | **Whitelisted Client Wrapper** | Exposes only `search_jobs_by_resume` and `search_jobs_by_keyword`; `post_job` is never callable. Keys & personal MCP URL stay strictly in env vars. |
+| **Quality Assurance** | **45-Question Eval Dataset** | Evaluates 4 distinct failure modes (`Classification`, `Retrieval`, `Unsupported Answers`, `Genuine KB Gaps`) independently. |

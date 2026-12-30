@@ -49,6 +49,14 @@ export async function parseResumeBuffer(params: {
   }
 
   const lowerName = params.fileName.toLowerCase();
+  const isLegacyDoc =
+    params.mimeType === "application/msword" || lowerName.endsWith(".doc");
+  if (isLegacyDoc) {
+    throw new Error(
+      "Legacy .doc format is not supported. Please save your resume as a .pdf or .docx file and upload again."
+    );
+  }
+
   const isPdf = params.mimeType === "application/pdf" || lowerName.endsWith(".pdf");
   const isDocx =
     params.mimeType ===
