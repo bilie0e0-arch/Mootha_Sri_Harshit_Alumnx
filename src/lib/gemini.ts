@@ -15,11 +15,11 @@ import type { PipelineStage, StageUsageRecord } from "@/types";
 let cachedClient: GoogleGenAI | null = null;
 
 export function getGeminiModelName(): string {
-  return process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  return process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 }
 
 function getFallbackModelName(primary: string): string {
-  return primary === "gemini-3.5-flash-lite" ? "gemini-3-flash-preview" : "gemini-3.5-flash-lite";
+  return primary === "gemini-3.1-flash-lite" ? "gemini-3-flash-preview" : "gemini-3.1-flash-lite";
 }
 
 function isRetryableGeminiError(err: unknown): boolean {
@@ -29,8 +29,31 @@ function isRetryableGeminiError(err: unknown): boolean {
     msg.includes("UNAVAILABLE") ||
     msg.includes("429") ||
     msg.includes("RESOURCE_EXHAUSTED") ||
-    msg.includes("fetch failed")
+    msg.includes("fetch failed") ||
+    err instanceof SyntaxError
   );
+}
+
+/**
+ * Safely extracts and parses JSON even if the model wraps it in markdown fences
+ * or leaves trailing commas.
+ */
+function safeParseModelJson(rawText: string): unknown {
+  let cleaned = rawText
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+  }
+
+  // Strip trailing commas before } or ]
+  cleaned = cleaned.replace(/,\s*([}\]])/g, "$1");
+  return JSON.parse(cleaned);
 }
 
 /**
@@ -151,8 +174,8 @@ export async function callGeminiJson<T>(params: {
   const ai = getGeminiClient();
   const startedAt = Date.now();
 
-  const { result: response, usedModel } = await withGeminiRetry(model, (m) =>
-    ai.models.generateContent({
+  const { result: parsedOut, usedModel } = await withGeminiRetry(model, async (m) => {
+    const response = await ai.models.generateContent({
       model: m,
       contents: params.prompt,
       config: {
@@ -160,24 +183,16 @@ export async function callGeminiJson<T>(params: {
         temperature: params.temperature ?? 0.1,
         responseMimeType: "application/json",
       },
-    })
-  );
+    });
+    const parsed = safeParseModelJson(response.text ?? "{}");
+    const validated = params.schema.parse(parsed);
+    return { validated, usageMetadata: response.usageMetadata };
+  });
 
   const latencyMs = Date.now() - startedAt;
-  const rawText = (response.text ?? "{}").trim();
+  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, parsedOut.usageMetadata);
 
-  // Strip accidental ```json ... ``` wrappers just in case
-  const cleanJsonText = rawText
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-
-  const parsed = JSON.parse(cleanJsonText);
-  const data = params.schema.parse(parsed);
-  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, response.usageMetadata);
-
-  return { data, usage };
+  return { data: parsedOut.validated, usage };
 }
 
 /**
@@ -195,8 +210,8 @@ export async function callGeminiPdfJson<T>(params: {
   const ai = getGeminiClient();
   const startedAt = Date.now();
 
-  const { result: response, usedModel } = await withGeminiRetry(model, (m) =>
-    ai.models.generateContent({
+  const { result: parsedOut, usedModel } = await withGeminiRetry(model, async (m) => {
+    const response = await ai.models.generateContent({
       model: m,
       contents: [
         {
@@ -212,20 +227,14 @@ export async function callGeminiPdfJson<T>(params: {
         temperature: 0.1,
         responseMimeType: "application/json",
       },
-    })
-  );
+    });
+    const parsed = safeParseModelJson(response.text ?? "{}");
+    const validated = params.schema.parse(parsed);
+    return { validated, usageMetadata: response.usageMetadata };
+  });
 
   const latencyMs = Date.now() - startedAt;
-  const rawText = (response.text ?? "{}").trim();
-  const cleanJsonText = rawText
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
+  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, parsedOut.usageMetadata);
 
-  const parsed = JSON.parse(cleanJsonText);
-  const data = params.schema.parse(parsed);
-  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, response.usageMetadata);
-
-  return { data, usage };
+  return { data: parsedOut.validated, usage };
 }

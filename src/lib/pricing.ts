@@ -12,6 +12,10 @@ interface ModelPriceRate {
 // Standard Gemini API pricing (USD per 1M tokens).
 // Keeping rates in one small table makes updates trivial if we switch models.
 const MODEL_RATES: Record<string, ModelPriceRate> = {
+  "gemini-3.1-flash-lite": {
+    inputPerMillionUsd: 0.25,
+    outputPerMillionUsd: 1.50,
+  },
   "gemini-3.5-flash-lite": {
     inputPerMillionUsd: 0.30,
     outputPerMillionUsd: 2.50,
@@ -30,7 +34,7 @@ const MODEL_RATES: Record<string, ModelPriceRate> = {
   },
 };
 
-const DEFAULT_RATE = MODEL_RATES["gemini-3.5-flash-lite"];
+const DEFAULT_RATE = MODEL_RATES["gemini-3.1-flash-lite"];
 
 /**
  * Computes estimated USD cost rounded to 6 decimal places using the actual
