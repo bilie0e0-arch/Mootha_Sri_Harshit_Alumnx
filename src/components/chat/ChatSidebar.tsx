@@ -117,7 +117,7 @@ export function ChatSidebar({
                     {conv.title}
                   </span>
                   <span className="shrink-0 text-[11px] text-gray-400">
-                    {new Date(conv.updated_at).toLocaleDateString([], {
+                    {new Date(conv.updated_at).toLocaleDateString("en-US", {
                       month: "short",
                       day: "numeric",
                     })}

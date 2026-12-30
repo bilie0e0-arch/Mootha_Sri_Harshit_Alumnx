@@ -44,6 +44,7 @@ export function WhatsAppWorkspace() {
   const [isSending, setIsSending] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [mobileShowSidebar, setMobileShowSidebar] = useState(false);
+  const [todayLabel, setTodayLabel] = useState<string>("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -71,6 +72,13 @@ export function WhatsAppWorkspace() {
   }, []);
 
   useEffect(() => {
+    setTodayLabel(
+      new Date().toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    );
     const vId = getOrCreateVisitorId();
     setVisitorId(vId);
     loadConversationsList(vId);
@@ -306,13 +314,11 @@ export function WhatsAppWorkspace() {
         {/* Scrollable Chat History Canvas */}
         <div className="whatsapp-wallpaper flex-1 overflow-y-auto px-4 py-4 sm:px-8">
           <div className="mx-auto flex max-w-3xl flex-col gap-3">
-            <div className="my-1 self-center rounded-md bg-white/90 px-3 py-1 text-[11px] font-medium text-gray-600 shadow-xs">
-              {new Date().toLocaleDateString([], {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
-            </div>
+            {todayLabel && (
+              <div className="my-1 self-center rounded-md bg-white/90 px-3 py-1 text-[11px] font-medium text-gray-600 shadow-xs">
+                {todayLabel}
+              </div>
+            )}
 
             {messages.length === 0 && (
               <div className="mx-auto my-6 max-w-md rounded-xl bg-white/95 p-5 text-center shadow-sm">
