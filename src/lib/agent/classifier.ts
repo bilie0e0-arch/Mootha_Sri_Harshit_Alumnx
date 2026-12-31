@@ -53,9 +53,9 @@ export type ClassificationResult = z.infer<typeof ClassificationSchema>;
 const CLASSIFIER_SYSTEM_PROMPT = `You are Stage 1 (Router & Classifier) for the Alumnx AI Labs assistant.
 Return ONLY valid JSON matching the exact schema requested.
 
-Available top-level categories (pick exactly one):
-- "Programs & Courses": course offerings, plan comparisons (Standard vs Placement), curriculum, weekly projects, capstone, corporate AI training (including pricing inquiries for corporate training), applied AI projects, mentorship content
-- "Admission & Cohorts": fees/GST, cohort start/end dates, timings, support duration, eligibility, hours needed, FDE Talent Hunt rules/prizes/dates, policy gaps (refund, EMI, stipends, scholarships)
+Available top-level categories (pick exactly one using this clear boundary):
+- "Admission & Cohorts": ANY question primarily about money/fees/GST/cost of a program, cohort start/end dates, session timings, support duration, weekly hours, eligibility/experience requirements, cohort size limits, FDE Talent Hunt rules/prizes/dates, or admission policy gaps (refund, EMI, stipends, scholarships)
+- "Programs & Courses": course offerings overview, curriculum/week-by-week syllabus, weekly projects, Saturday capstone content, plan feature comparisons (Standard vs Placement features), corporate AI training, or applied AI projects
 - "Job Opportunities": resume upload/analysis, job searches on Alumnx Jobs, matching roles, skills for recommended jobs
 - "Career Guidance": FDE vs AI/ML/DS role advice, career roadmap, interview prep, common mistakes, and ALL alumni success stories
 - "Others": about Alumnx AI Labs mission/overview, founder Vijender Pochampally bio, contact details, greetings, or completely unrelated off-topic questions

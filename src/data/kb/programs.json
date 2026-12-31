@@ -95,5 +95,11 @@
       ]
     }
   ],
+  "other_alumnx_offerings": [
+    "FDE Talent Hunt: Free solo 1-week AI agent challenge",
+    "Corporate AI Training: Hands-on generative & agentic AI workshops onsite in Hyderabad or online (pricing not listed in KB; contact support@alumnx.com)",
+    "Weekly Workshops & Events (RAG, agents, MCP, Claude automations)",
+    "Curated Jobs Board (alumnx.com/jobs) and Practical AI Blog (alumnx.com/blog)"
+  ],
   "job_guarantee_policy": "Alumnx AI Labs does not guarantee a job. They guarantee the work: participants leave with real projects they built and can explain, plus the stated placement/referral support to get them in front of the right people."
 }

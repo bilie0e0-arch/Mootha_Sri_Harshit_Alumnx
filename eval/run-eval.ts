@@ -46,6 +46,17 @@ function loadLocalEnv() {
   }
 }
 
+/**
+ * Checks whether a phrase or pipe-separated synonym group ("26 Feb|February 26")
+ * appears in the lowercased model response.
+ */
+function matchesAnySynonym(answerLower: string, pattern: string): boolean {
+  return pattern
+    .split("|")
+    .map((part) => part.trim().toLowerCase())
+    .some((part) => part.length > 0 && answerLower.includes(part));
+}
+
 async function main() {
   loadLocalEnv();
 
@@ -54,7 +65,11 @@ async function main() {
     process.exit(1);
   }
 
-  const datasetPath = path.join(process.cwd(), "eval", "dataset.json");
+  const relativeDataset = process.argv[2] || path.join("eval", "dataset.json");
+  const datasetPath = path.isAbsolute(relativeDataset)
+    ? relativeDataset
+    : path.join(process.cwd(), relativeDataset);
+
   const raw = JSON.parse(fs.readFileSync(datasetPath, "utf8")) as { cases: EvalCase[] };
   const cases = raw.cases;
 
@@ -71,7 +86,7 @@ async function main() {
 
   const failures: Array<{ id: string; bucket: string; detail: string; replyPreview?: string }> = [];
 
-  console.log(`\nRunning ${cases.length} evaluation cases...\n`);
+  console.log(`\nRunning ${cases.length} evaluation cases from ${relativeDataset}...\n`);
 
   for (const testCase of cases) {
     const history: Array<{ role: "user" | "assistant"; content: string }> = [];
@@ -132,10 +147,10 @@ async function main() {
 
     const answerLower = finalOutput.replyText.toLowerCase();
     const missingRequired = testCase.must_contain.filter(
-      (kw) => !answerLower.includes(kw.toLowerCase())
+      (kw) => !matchesAnySynonym(answerLower, kw)
     );
     const leakedForbidden = testCase.must_not_contain.filter((kw) =>
-      answerLower.includes(kw.toLowerCase())
+      matchesAnySynonym(answerLower, kw)
     );
 
     // 3 & 4. Separate Genuine KB Gaps from Supported Grounded Answers
