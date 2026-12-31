@@ -35,7 +35,7 @@ function isRetryableGeminiError(err: unknown): boolean {
   );
 }
 
-const GEMINI_CALL_TIMEOUT_MS = 10_000;
+const GEMINI_CALL_TIMEOUT_MS = 8_000;
 
 /**
  * Safely extracts and parses JSON even if the model wraps it in markdown fences
@@ -60,16 +60,18 @@ function safeParseModelJson(rawText: string): unknown {
 }
 
 /**
- * Retries transient Gemini 503/429/timeout/JSON spikes once on the fallback
- * Flash model (10s + 10s max), keeping multi-stage routes safely under Vercel's 60s cap.
+ * Retries transient Gemini 503/429/timeout/JSON spikes across 3 Flash-Lite endpoints
+ * (8s max per attempt), staying safely inside Vercel's 60s execution limit.
  */
 async function withGeminiRetry<T>(
   primaryModel: string,
   fn: (modelToUse: string) => Promise<T>
 ): Promise<{ result: T; usedModel: string }> {
+  const secondary = getFallbackModelName(primaryModel);
   const attempts = [
     { model: primaryModel, delayMs: 0 },
-    { model: getFallbackModelName(primaryModel), delayMs: 600 },
+    { model: secondary, delayMs: 600 },
+    { model: "gemini-flash-lite-latest", delayMs: 1200 },
   ];
 
   let lastErr: unknown;
