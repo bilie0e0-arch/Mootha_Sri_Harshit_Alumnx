@@ -180,7 +180,7 @@ async function main() {
     }
 
     console.log(`  [done] ${testCase.id} (${testCase.type})`);
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 600));
   }
 
   console.log(`\n\n=== 45-Question Evaluation Summary ===`);
