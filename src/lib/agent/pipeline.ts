@@ -128,9 +128,21 @@ export async function runChatPipeline(input: ChatPipelineInput): Promise<ChatPip
     classification: effectiveClassification,
   });
 
+  // Preserve accurate abstention telemetry if Stage 1 flagged a gap and Stage 3 confirmed it
+  const stage3ConfirmedGap =
+    /\b(not|no information|doesn't|does not|isn't|is not)\b.{0,40}\b(knowledge base|available|mentioned|specified|listed)\b/i.test(
+      validation.finalText
+    );
+  const finalClassification = {
+    ...effectiveClassification,
+    requires_abstention:
+      effectiveClassification.requires_abstention ||
+      (classification.requires_abstention && stage3ConfirmedGap),
+  };
+
   return {
     replyText: validation.finalText,
-    classification: effectiveClassification,
+    classification: finalClassification,
     retrievedSections,
     validation,
     liveJobs,

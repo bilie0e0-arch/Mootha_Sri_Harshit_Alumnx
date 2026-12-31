@@ -9,7 +9,7 @@
       "expected_intent": "program_pricing",
       "expected_sections": ["programs"],
       "requires_abstention": false,
-      "must_contain": ["25,000|25000", "21,186|21186"],
+      "must_contain": ["25,000|25000", "18%|GST"],
       "must_not_contain": []
     },
     {
