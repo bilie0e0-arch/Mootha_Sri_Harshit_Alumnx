@@ -183,7 +183,7 @@ async function main() {
     await new Promise((r) => setTimeout(r, 600));
   }
 
-  console.log(`\n\n=== 45-Question Evaluation Summary ===`);
+  console.log(`\n\n=== ${cases.length}-Question Evaluation Summary ===`);
   console.log(`1. Classification Accuracy : ${classificationPassed}/${cases.length}`);
   console.log(`2. Retrieval Accuracy      : ${retrievalPassed}/${cases.length}`);
   console.log(`3. Supported Groundedness  : ${groundednessPassed}/${groundednessTotal}`);

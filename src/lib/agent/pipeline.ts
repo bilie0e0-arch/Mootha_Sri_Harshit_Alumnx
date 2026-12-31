@@ -80,21 +80,29 @@ export async function runChatPipeline(input: ChatPipelineInput): Promise<ChatPip
   usageStages.push(stage1Usage);
 
   // Stage 2: Deterministic Retrieval Controller (0 tokens, intact KB files)
-  const retrievedSections = classification.requires_abstention
-    ? Array.from(new Set<KbSectionKey>(["policies", ...classification.relevant_kb_sections]))
-    : classification.relevant_kb_sections;
+  // Only short-circuit to pure abstention when no factual KB section was selected.
+  // If any factual KB section was selected, let Stage 3 actually read it before deciding!
+  const factualSections = classification.relevant_kb_sections.filter((s) => s !== "policies");
+  const effectiveClassification =
+    classification.requires_abstention && factualSections.length > 0
+      ? { ...classification, requires_abstention: false }
+      : classification;
+
+  const retrievedSections = effectiveClassification.requires_abstention
+    ? (["policies"] as KbSectionKey[])
+    : effectiveClassification.relevant_kb_sections;
 
   const kbContext = loadKbSections(retrievedSections);
 
   // Optional live MCP keyword search when user asks about jobs in text chat
   let liveJobs: RankedJobCard[] = [];
   if (
-    classification.category === "Job Opportunities" &&
-    classification.job_keyword_query &&
+    effectiveClassification.category === "Job Opportunities" &&
+    effectiveClassification.job_keyword_query &&
     input.optionalJobSearch
   ) {
     try {
-      liveJobs = await input.optionalJobSearch(classification.job_keyword_query);
+      liveJobs = await input.optionalJobSearch(effectiveClassification.job_keyword_query);
     } catch {
       // If MCP times out during text chat, Stage 3 still responds cleanly
       liveJobs = [];
@@ -105,7 +113,7 @@ export async function runChatPipeline(input: ChatPipelineInput): Promise<ChatPip
   const { draftText, usage: stage3Usage } = await generateGroundedResponse({
     userMessage: input.userMessage,
     recentHistory: input.recentHistory,
-    classification,
+    classification: effectiveClassification,
     kbContext,
     activeResumeProfile: input.activeResumeProfile,
     liveJobsContext: liveJobs,
@@ -114,15 +122,15 @@ export async function runChatPipeline(input: ChatPipelineInput): Promise<ChatPip
     usageStages.push(stage3Usage);
   }
 
-  // Stage 4: Grounding & Policy Validator (deterministic guard)
+  // Stage 4: Deterministic Output Validation & Policy Enforcement
   const validation = validateGroundedResponse({
     draftText,
-    classification,
+    classification: effectiveClassification,
   });
 
   return {
     replyText: validation.finalText,
-    classification,
+    classification: effectiveClassification,
     retrievedSections,
     validation,
     liveJobs,
