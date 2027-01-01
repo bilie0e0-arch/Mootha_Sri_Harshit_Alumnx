@@ -1,18 +1,19 @@
 <!--
   What this file does:
-  Final v3.1 Agent Architecture Flowchart and Technical Rationale for the Alumnx AI FDE Talent Hunt
-  (concise 60-second visual flow + precise technical decisions for submission).
+  Current Agent Architecture Flowchart and Technical Rationale for the Alumnx AI Labs
+  FDE Conversational Agent (SSE streaming, content-hashed caching, Stage 4 validation,
+  RBAC auth, in-memory resume matching, and Admin analytics).
 -->
 
-# Alumnx AI Labs — FDE Conversational Agent Architecture (v3.1)
+# Alumnx AI Labs — FDE Conversational Agent Architecture
 
 ## 1. Customer Problem Statement
-Alumnx AI Labs needs a web-based **WhatsApp-style AI Assistant** that:
-1. Answers prospective learners' questions **accurately and strictly from the Alumnx Knowledge Base** without inventing fees, dates, or job guarantees.
-2. Persists multi-turn conversations across sessions privately per user profile.
+Alumnx AI Labs needs a web-based AI Assistant that:
+1. Answers user questions **accurately from the Alumnx Knowledge Base** without inventing fees, dates, or job guarantees.
+2. Persists multi-turn conversations privately per authenticated user profile.
 3. Accepts **PDF / Word (`.docx`) resumes** with privacy safeguards, connects to **Alumnx Jobs via MCP**, and **re-ranks** jobs using transparent weighted criteria rather than returning raw MCP results unchanged.
 4. Tracks **stage-wise token usage (input, output, thinking, cached when exposed) and estimated USD cost** at both query and conversation levels.
-5. Collects **Human Provided** feedback (`Happy / Neutral / Not happy`), infers **AI Evaluated** sentiment whenever human feedback is absent, keeps both strictly separated, and exposes metrics on an **Admin-protected Analytics Dashboard**.
+5. Collects **Human Provided** feedback (`Happy / Neutral / Not happy`), infers **AI Evaluated** sentiment when human feedback is absent, keeps both strictly separated, and exposes metrics on an **Admin-protected Analytics Dashboard**.
 
 ---
 
@@ -20,15 +21,16 @@ Alumnx AI Labs needs a web-based **WhatsApp-style AI Assistant** that:
 
 ```mermaid
 flowchart TD
-    U["User / Student (WhatsApp Chat UI)"] --> AUTH["Auth & RBAC (HttpOnly Signed Cookie, Rate-Limited)"]
+    U["User (Monochrome Chat UI)"] --> AUTH["Auth & RBAC (HttpOnly Signed Cookie, IP+Email Rate Limits)"]
     ADMIN["Alumnx Admin (/analytics)"] --> AUTH
 
-    AUTH -->|"Text Query"| PRE["Lightweight Pre-Router (Validation, 0-LLM Greeting & Context-Free FAQ Cache)"]
-    PRE -->|"0-LLM Hit (Greeting or First-Turn FAQ)"| OUT["Response + Audit Log"]
-    PRE -->|"Cache Miss / Multi-Turn"| C1["Stage 1: Intent, Entities, KB Routing & Sentiment (Gemini JSON)"]
-    C1 --> C2["Stage 2: Deterministic Intact KB Loader (8 JSON/MD Files)"]
-    C2 --> C3["Stage 3: Grounded Reply or 0-Gen Abstention (Gemini)"]
-    C3 --> C4["Stage 4: Deterministic Output Validation & Policy Enforcement"]
+    AUTH -->|"Text Query"| PRE["Context-Free FAQ Cache (L1 Memory + L2 Supabase, Content-Hashed)"]
+    PRE -->|"Cache Hit (0 Tokens)"| OUT["SSE Response + Background after() Telemetry"]
+    PRE -->|"Cache Miss / Multi-Turn"| C1["Stage 1: Intent, Entities, KB Routing, Small-Talk & Sentiment (Gemini JSON)"]
+    C1 -->|"Greeting / Small-Talk (1 Call)"| OUT
+    C1 -->|"KB / Job Question"| C2["Stage 2: Deterministic Intact KB Loader (8 JSON/MD Files)"]
+    C2 --> C3["Stage 3: Live-Streamed Grounded Reply or Safe Abstention (Gemini SSE)"]
+    C3 --> C4["Stage 4: Deterministic Output Validation & Rupee/Policy Guard"]
     C4 --> OUT
 
     AUTH -->|"Upload PDF / DOCX <= 4 MB"| R1["Stage 1: Signature Check & In-Memory Parse (Gemini PDF / Mammoth)"]
@@ -46,13 +48,13 @@ flowchart TD
 
 ---
 
-## 3. Key Technical Decisions & Safeguards (v3.1)
+## 3. Key Technical Decisions & Safeguards
 
 | Area | Decision | Why This Works Best |
 | :--- | :--- | :--- |
-| **Knowledge Base** | **Typed JSON + Section Markdown** (no Vector DB) | The KB is 17 pages where fees, GST, weekly tables, and alumni quotes belong together. Deterministic section loading preserves table integrity, adds `0ms` retrieval overhead, and avoids `$0` embedding costs. |
-| **Pre-Router & Caching** | **Two-Tier Versioned TTL Cache (`v2`)** | **FAQ Cache (24h)** applies *only* to context-free, first-turn non-resume queries (never personalized follow-ups) and writes a `0`-token audit log. **MCP Cache (15m)** caches keyword searches. |
-| **Grounding Guard** | **Deterministic Output Validation & Policy Enforcement** | Validates abstention compliance, blocks ungrounded dummy claims (`AI FDE Apprenticeship`, `12 weeks`), and enforces the non-guarantee policy before returning any reply. |
-| **Job Ranking** | **Transparent 100-Point Scoring + LLM Rationale** | Combines parallel MCP calls (`search_jobs_by_resume` + `search_jobs_by_keyword`), deduplicates, scores deterministically (**Skills 40%, Experience 25%, Role 20%, Education 15%**), and explains matched vs. missing skills with canonical Apply URLs. |
-| **Security & Privacy** | **Role-Based Auth + In-Memory Resume Processing** | `scrypt` passwords, `HttpOnly`/`SameSite=Lax`/`Secure` signed cookies, auth endpoint rate limits, `403` Admin guard on `/analytics`, PDF/DOCX magic-byte signature validation (`<= 4 MB`), explicit consent, no raw resume file storage, and user-initiated chat/profile deletion (`DELETE /api/conversations`). |
-| **Hosting & Cost** | **Next.js on Vercel + Supabase HTTPS + Gemini 3.1 Flash-Lite** | Serverless deployment with configurable execution limits (`maxDuration = 60`), bounded `10s × 2` retries (`3.1-flash-lite` → `3.5-flash-lite`), global daily request cap, and stage-wise estimated USD tracking (kept separate from live billing). |
+| **Knowledge Base** | **Typed JSON + Section Markdown** (no Vector DB) | The KB is 17 pages (`~30 KB`) where fees, GST, weekly tables, and alumni quotes belong together. Deterministic section loading preserves table integrity, adds `0ms` retrieval overhead, and avoids `$0` embedding costs. |
+| **Streaming & Caching** | **SSE Streaming + Permanent Content-Hashed Cache** | Stage 3 streams tokens live (`generateContentStream()`); Stage 4 validates at stream end (`replace` event if blocked). Context-free FAQs use an L1 memory + L2 Supabase cache auto-versioned by hashing KB/prompt files. |
+| **Grounding Guard** | **Deterministic Output Validation & Policy Enforcement** | Validates abstentions (separating Alumnx gaps from off-topic asks without exposing `"Knowledge Base"` jargon), verifies `₹` amounts against retrieved context, blocks dummy claims, and enforces the non-guarantee policy. |
+| **Job Ranking** | **Transparent 100-Point Scoring + LLM Rationale** | Combines parallel MCP calls (`search_jobs_by_resume` + `search_jobs_by_keyword`), deduplicates locations and listings, scores deterministically (**Skills 40%, Experience 25%, Role 20%, Education 15%**), and explains matched vs. missing skills with canonical Apply URLs. |
+| **Security & Privacy** | **Role-Based Auth + In-Memory Resume Processing** | `scrypt` passwords (8+ char rule with letter & number), `HttpOnly`/`SameSite=Lax`/`Secure` signed cookies, IP+email auth rate limits, `403` Admin guard on `/analytics`, PDF/DOCX magic-byte signature validation (`<= 4 MB`), no raw resume storage, and chat/profile deletion (`DELETE /api/conversations`). |
+| **Hosting & Cost** | **Next.js on Vercel + Supabase HTTPS + Gemini 3.1 Flash-Lite** | Serverless deployment (`maxDuration = 60`), bounded `8s × 3` retries (`3.1-flash-lite` → `3.5-flash-lite` → `flash-lite-latest`), global daily cap (`600/day`), `after()` non-blocking telemetry, and per-attempt estimated USD tracking (`PRICING_VERSION`). |

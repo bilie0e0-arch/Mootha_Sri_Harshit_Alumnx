@@ -2,13 +2,13 @@
 
 /**
  * What this file does:
- * WhatsApp-style conversation sidebar allowing the signed-in user to start
- * new chats, revisit their own private sessions across devices/reloads, view
- * conversation cost totals, sign out, and (for Admin users only) open Analytics.
+ * Minimalist monochrome sidebar displaying the signed-in user's private
+ * conversation history, New Chat button, delete controls, Sign Out,
+ * and (strictly for Admin accounts) a link to the Analytics Dashboard.
  */
 
 import Link from "next/link";
-import { BarChart3, LogOut, MessageSquarePlus, ShieldCheck, Trash2, User } from "lucide-react";
+import { BarChart3, LogOut, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import type { AuthUser, ConversationRecord } from "@/types";
 
 interface ChatSidebarProps {
@@ -21,10 +21,10 @@ interface ChatSidebarProps {
   onLogout: () => void;
 }
 
-const MOOD_EMOJI: Record<string, string> = {
-  happy: "😊",
-  neutral: "😐",
-  not_happy: "😞",
+const MOOD_LABEL: Record<string, string> = {
+  happy: "Happy",
+  neutral: "Neutral",
+  not_happy: "Not happy",
 };
 
 export function ChatSidebar({
@@ -37,91 +37,53 @@ export function ChatSidebar({
   onLogout,
 }: ChatSidebarProps) {
   const isAdmin = user.role === "admin";
+  const initial = (user.name?.trim().charAt(0) || "U").toUpperCase();
 
   return (
-    <aside className="flex h-full w-full flex-col border-r border-gray-200 bg-white md:w-80 md:shrink-0">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between bg-[#008069] px-4 py-3 text-white">
+    <aside className="flex h-full w-full flex-col border-r border-orange-200/70 bg-gradient-to-b from-orange-50/45 via-white to-white md:w-72 md:shrink-0">
+      {/* Brand + New Chat Button */}
+      <div className="border-b border-orange-200/60 p-4">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white font-bold text-[#008069]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 text-sm font-bold text-white shadow-xs">
             A
           </div>
           <div>
-            <p className="text-sm font-semibold leading-tight">Alumnx AI Labs</p>
-            <p className="text-[11px] text-emerald-100">FDE Assistant</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onNewChat}
-            title="New conversation"
-            className="rounded-lg bg-white/15 p-2 text-white transition hover:bg-white/25"
-          >
-            <MessageSquarePlus className="h-4 w-4" />
-          </button>
-
-          {/* Analytics Dashboard link is visible ONLY to Alumnx Admins */}
-          {isAdmin && (
-            <Link
-              href="/analytics"
-              title="Analytics Dashboard"
-              className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-[#008069] transition hover:bg-emerald-50"
-            >
-              <BarChart3 className="h-3.5 w-3.5" />
-              Analytics
-            </Link>
-          )}
-        </div>
-      </div>
-
-      {/* Logged-in User Profile Strip */}
-      <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-700">
-        <div className="flex min-w-0 items-center gap-2">
-          {isAdmin ? (
-            <ShieldCheck className="h-4 w-4 shrink-0 text-indigo-600" />
-          ) : (
-            <User className="h-4 w-4 shrink-0 text-emerald-700" />
-          )}
-          <div className="min-w-0">
-            <p className="truncate font-semibold text-gray-900">
-              {user.name}{" "}
-              {isAdmin && (
-                <span className="ml-1 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-                  Admin
-                </span>
-              )}
+            <p className="text-sm font-semibold leading-tight text-zinc-950">
+              Alumnx AI Labs
             </p>
-            <p className="truncate text-[10px] text-gray-500">{user.email}</p>
+            <p className="text-[11px] text-zinc-600">FDE Assistant</p>
           </div>
         </div>
+
         <button
           type="button"
-          onClick={onLogout}
-          title="Sign out"
-          className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-gray-600 hover:bg-gray-200"
+          onClick={onNewChat}
+          className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-600 to-orange-500 px-3 py-2 text-xs font-medium text-white shadow-xs transition hover:from-orange-700 hover:to-orange-600"
         >
-          <LogOut className="h-3 w-3" />
-          Sign out
+          <Plus className="h-3.5 w-3.5" />
+          New Chat
         </button>
       </div>
 
-      {/* Private Conversation History List */}
-      <div className="flex-1 overflow-y-auto">
+      {/* Private Conversation History */}
+      <div className="flex-1 space-y-1 overflow-y-auto p-2.5">
         {conversations.length === 0 ? (
-          <div className="p-6 text-center text-xs text-gray-500">
-            No previous chats yet. Ask a question or upload a resume to start!
+          <div className="px-3 py-8 text-center text-xs text-zinc-500">
+            No conversations yet. Start a new chat or upload a resume.
           </div>
         ) : (
           conversations.map((conv) => {
             const isActive = conv.id === activeConversationId;
-            const totalTokens = (conv.total_input_tokens ?? 0) + (conv.total_output_tokens ?? 0);
+            const totalTokens =
+              (conv.total_input_tokens ?? 0) + (conv.total_output_tokens ?? 0);
 
             return (
               <div
                 key={conv.id}
-                className={`group flex w-full items-center justify-between border-b border-gray-100 px-4 py-3 transition ${
-                  isActive ? "bg-[#f0f2f5]" : "hover:bg-gray-50"
+                className={`group flex w-full items-center justify-between rounded-lg px-3 py-2.5 transition ${
+                  isActive
+                    ? "bg-white shadow-xs ring-1 ring-orange-400/70"
+                    : "hover:bg-orange-50/60"
                 }`}
               >
                 <button
@@ -130,31 +92,39 @@ export function ChatSidebar({
                   className="flex min-w-0 flex-1 flex-col gap-1 text-left"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-medium text-gray-900">
+                    <span className="truncate text-xs font-medium text-zinc-950">
                       {conv.title}
                     </span>
-                    <span className="shrink-0 text-[11px] text-gray-400">
+                    <span className="shrink-0 text-[10px] text-zinc-400">
                       {new Date(conv.updated_at).toLocaleDateString("en-US", {
                         month: "short",
                         day: "numeric",
                       })}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-gray-500">
-                    <span>
-                      {totalTokens.toLocaleString()} tok &middot; $
-                      {Number(conv.total_cost_usd ?? 0).toFixed(4)}
-                    </span>
-                    {conv.final_sentiment && (
-                      <span>{MOOD_EMOJI[conv.final_sentiment] ?? ""}</span>
-                    )}
-                  </div>
+                  {isAdmin && (
+                    <div className="flex items-center justify-between text-[10px] text-zinc-500">
+                      <span>
+                        {totalTokens.toLocaleString()} tok &middot; $
+                        {Number(conv.total_cost_usd ?? 0).toFixed(4)}
+                      </span>
+                      {conv.final_sentiment && (
+                        <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[9px] font-medium text-orange-800">
+                          {MOOD_LABEL[conv.final_sentiment] ?? conv.final_sentiment}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </button>
                 <button
                   type="button"
-                  onClick={() => onDeleteConversation(conv.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteConversation(conv.id);
+                  }}
                   title="Delete chat and clear resume data"
-                  className="ml-2 shrink-0 rounded p-1.5 text-gray-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+                  aria-label="Delete chat"
+                  className="ml-1.5 shrink-0 rounded p-1.5 text-zinc-400 transition hover:bg-orange-100 hover:text-orange-700"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -162,6 +132,50 @@ export function ChatSidebar({
             );
           })
         )}
+      </div>
+
+      {/* Bottom Account Strip + Admin Analytics Link */}
+      <div className="border-t border-orange-200/60 bg-white p-3">
+        {isAdmin && (
+          <Link
+            href="/analytics"
+            className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-medium text-zinc-950 transition hover:bg-orange-100"
+          >
+            <BarChart3 className="h-3.5 w-3.5 text-orange-600" />
+            Admin Analytics
+          </Link>
+        )}
+
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-950 text-xs font-semibold text-white">
+              {initial}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1">
+                <p className="truncate text-xs font-semibold text-zinc-950">
+                  {user.name}
+                </p>
+                {isAdmin && (
+                  <span className="inline-flex items-center gap-0.5 rounded bg-orange-600 px-1.5 py-0.5 text-[9px] font-medium text-white">
+                    <ShieldCheck className="h-2.5 w-2.5" />
+                    Admin
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-[10px] text-zinc-500">{user.email}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Sign out"
+            className="shrink-0 rounded-lg p-1.5 text-zinc-500 transition hover:bg-orange-50 hover:text-orange-600"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
       </div>
     </aside>
   );

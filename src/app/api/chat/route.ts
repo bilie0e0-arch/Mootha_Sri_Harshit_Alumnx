@@ -1,23 +1,27 @@
 /**
  * What this file does:
- * Handles incoming chat messages (POST /api/chat):
- *   - Validates input and checks lightweight per-visitor rate limits
- *   - Loads or creates the persistent conversation in Supabase
- *   - Saves AI-evaluated sentiment on the previous assistant turn (never overwriting human clicks)
- *   - Runs our 4-stage pipeline and records stage-wise tokens & USD cost
+ * Cleanly orchestrates POST /api/chat requests:
+ *   - Enforces auth session, per-user rate limit, and global daily cap
+ *   - Resolves permanent content-hashed FAQ cache hits
+ *   - Streams live SSE token events (with Stage 4 safety replacement) or returns JSON
  */
 
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { runChatPipeline } from "@/lib/agent/pipeline";
 import { getSessionUser } from "@/lib/auth";
-import { buildCacheKey, getCachedPayload, setCachedPayload } from "@/lib/cache";
+import { buildCacheKey, getCachedPayload } from "@/lib/cache";
+import {
+  buildCachedPipelineResult,
+  persistChatTurn,
+  type CachedFaqEntry,
+} from "@/lib/chatPersistence";
 import { searchJobsByKeywordMcp } from "@/lib/mcp/alumnxClient";
 import {
   checkGlobalDailyCap,
   checkVisitorRateLimit,
+  findActiveConversation,
   getSupabaseAdmin,
-  recordStageUsageAndTotals,
 } from "@/lib/supabase";
 import type { ChatMessageRecord, ConversationRecord, RankedJobCard } from "@/types";
 
@@ -27,7 +31,24 @@ export const maxDuration = 60;
 const ChatRequestSchema = z.object({
   conversationId: z.string().uuid().optional(),
   message: z.string().trim().min(1).max(2000),
+  stream: z.boolean().optional(),
 });
+
+async function runOptionalJobSearch(keyword: string): Promise<RankedJobCard[]> {
+  if (!process.env.ALUMNX_MCP_URL) return [];
+  const raw = await searchJobsByKeywordMcp(keyword);
+  return raw.slice(0, 5).map((j) => ({
+    id: j.id,
+    title: j.title,
+    company: j.company,
+    location: j.location,
+    url: j.url,
+    matchScore: null,
+    matchedSkills: j.skills.slice(0, 4),
+    missingSkills: [],
+    reason: j.description ? j.description.slice(0, 140) : `Found for "${keyword}".`,
+  }));
+}
 
 export async function POST(req: Request) {
   try {
@@ -47,14 +68,25 @@ export async function POST(req: Request) {
     }
 
     const visitorId = user.id;
-    const { message } = parsed.data;
+    const { message, stream: wantsStream } = parsed.data;
     let { conversationId } = parsed.data;
+    const supabase = getSupabaseAdmin();
 
-    // Protect free Gemini API credits with both per-user and global daily caps
-    const [rate, globalAllowed] = await Promise.all([
+    // Check rate limits and load existing active conversation + history in parallel
+    const [rate, globalAllowed, existingConv, priorResult] = await Promise.all([
       checkVisitorRateLimit(visitorId),
       checkGlobalDailyCap(),
+      conversationId ? findActiveConversation(conversationId, visitorId) : Promise.resolve(null),
+      conversationId
+        ? supabase
+            .from("messages")
+            .select("*")
+            .eq("conversation_id", conversationId)
+            .order("created_at", { ascending: true })
+            .limit(20)
+        : Promise.resolve(null),
     ]);
+
     if (!rate.allowed || !globalAllowed) {
       return NextResponse.json(
         { error: "Message limit reached right now. Please try again later." },
@@ -62,30 +94,20 @@ export async function POST(req: Request) {
       );
     }
 
-    const supabase = getSupabaseAdmin();
-
-    // 1. Load existing conversation or create a fresh one
     let conversation: ConversationRecord;
-    if (conversationId) {
-      const { data, error } = await supabase
-        .from("conversations")
-        .select("*")
-        .eq("id", conversationId)
-        .eq("visitor_id", visitorId)
-        .single();
+    let priorMessages: ChatMessageRecord[] = [];
 
-      if (error || !data) {
+    if (conversationId) {
+      if (!existingConv) {
         return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
       }
-      conversation = data as ConversationRecord;
+      conversation = existingConv;
+      priorMessages = (priorResult?.data ?? []) as ChatMessageRecord[];
     } else {
       const title = message.length > 48 ? `${message.slice(0, 45)}...` : message;
       const { data, error } = await supabase
         .from("conversations")
-        .insert({
-          visitor_id: visitorId,
-          title,
-        })
+        .insert({ visitor_id: visitorId, title })
         .select("*")
         .single();
 
@@ -96,227 +118,137 @@ export async function POST(req: Request) {
       conversationId = conversation.id;
     }
 
-    // 2. Fetch recent turns so follow-up questions keep full context
-    const { data: priorRows } = await supabase
-      .from("messages")
-      .select("*")
-      .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: true })
-      .limit(20);
-
-    const priorMessages = (priorRows ?? []) as ChatMessageRecord[];
     const recentHistory = priorMessages.slice(-6).map((m) => ({
       role: m.role,
       content: m.content,
     }));
 
-    // Check if the last assistant message still needs AI-inferred sentiment
     const lastAssistantMsg = [...priorMessages].reverse().find((m) => m.role === "assistant");
-    const needsPriorSentiment = Boolean(
-      lastAssistantMsg && !lastAssistantMsg.human_feedback && !lastAssistantMsg.ai_sentiment
+    const needsPriorSentiment = Boolean(lastAssistantMsg && !lastAssistantMsg.human_feedback);
+
+    const hasSubstantiveHistory = priorMessages.some(
+      (m) => m.intent !== "greeting" && m.intent !== "acknowledgement"
     );
-
-    // 3. Check 24-hour FAQ cache for clean first-turn KB questions (0 tokens, <100ms)
-    const canUseFaqCache = priorMessages.length === 0 && !conversation.active_resume_profile;
+    const canUseFaqCache = !hasSubstantiveHistory && !conversation.active_resume_profile;
     const faqCacheKey = canUseFaqCache ? buildCacheKey("kb_faq", message) : null;
-
-    interface CachedFaqEntry {
-      replyText: string;
-      category: string;
-      intent: string;
-      entities: string[];
-      liveJobs: RankedJobCard[];
-    }
-
     const cachedFaq = faqCacheKey ? await getCachedPayload<CachedFaqEntry>(faqCacheKey) : null;
 
-    let result: Awaited<ReturnType<typeof runChatPipeline>>;
-    let cacheHit = false;
+    if (wantsStream) {
+      let resolveBgTask: ((task: () => Promise<void>) => void) | null = null;
+      const bgTaskPromise = new Promise<() => Promise<void>>((resolve) => {
+        resolveBgTask = resolve;
+      });
 
-    if (cachedFaq) {
-      cacheHit = true;
-      result = {
-        replyText: cachedFaq.replyText,
-        classification: {
-          category: cachedFaq.category as ChatMessageRecord["question_category"] & string,
-          intent: cachedFaq.intent,
-          entities: cachedFaq.entities,
-          relevant_kb_sections: [],
-          requires_abstention: false,
-          job_keyword_query: null,
-          prior_turn_ai_sentiment: null,
-          current_turn_ai_sentiment: "neutral",
-        },
-        retrievedSections: [],
-        validation: { finalText: cachedFaq.replyText, passed: true, warnings: [] },
-        liveJobs: cachedFaq.liveJobs ?? [],
-        usageStages: [
-          {
-            stage: "faq_cache_hit",
-            model: "cache",
-            inputTokens: 0,
-            outputTokens: 0,
-            costUsd: 0,
-            latencyMs: 0,
-          },
-        ],
-      };
-    } else {
-      // Run the 4-stage pipeline (with optional live MCP keyword search for job queries)
-      result = await runChatPipeline({
-        userMessage: message,
-        recentHistory,
-        activeEntities: conversation.active_entities ?? [],
-        activeResumeProfile: conversation.active_resume_profile ?? null,
-        evaluatePriorSentiment: needsPriorSentiment,
-        optionalJobSearch: async (keyword: string): Promise<RankedJobCard[]> => {
-          if (!process.env.ALUMNX_MCP_URL) return [];
-          const raw = await searchJobsByKeywordMcp(keyword);
-          return raw.slice(0, 5).map((j) => ({
-            id: j.id,
-            title: j.title,
-            company: j.company,
-            location: j.location,
-            url: j.url,
-            matchScore: 85,
-            matchedSkills: j.skills.slice(0, 4),
-            missingSkills: [],
-            reason: j.description ? j.description.slice(0, 140) : `Found for "${keyword}".`,
-          }));
+      after(async () => {
+        const task = await bgTaskPromise;
+        await task();
+      });
+
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          const sendEvent = (payload: Record<string, unknown>) => {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+          };
+
+          try {
+            let result: Awaited<ReturnType<typeof runChatPipeline>>;
+            let cacheHit = false;
+            let streamedRaw = "";
+
+            if (cachedFaq) {
+              cacheHit = true;
+              result = buildCachedPipelineResult(cachedFaq);
+              sendEvent({ type: "delta", text: result.replyText });
+              streamedRaw = result.replyText;
+            } else {
+              result = await runChatPipeline({
+                userMessage: message,
+                recentHistory,
+                activeEntities: conversation.active_entities ?? [],
+                activeResumeProfile: conversation.active_resume_profile ?? null,
+                evaluatePriorSentiment: needsPriorSentiment,
+                optionalJobSearch: runOptionalJobSearch,
+                onStageStatus: (text) => sendEvent({ type: "status", text }),
+                onTextDelta: (chunkText) => {
+                  streamedRaw += chunkText;
+                  sendEvent({ type: "delta", text: chunkText });
+                },
+              });
+            }
+
+            if (result.replyText !== streamedRaw.trim()) {
+              sendEvent({ type: "replace", text: result.replyText });
+            }
+
+            const persisted = await persistChatTurn({
+              conversation,
+              message,
+              result,
+              cacheHit,
+              faqCacheKey,
+              needsPriorSentiment,
+              lastAssistantMsg,
+            });
+
+            resolveBgTask?.(persisted.runBackgroundWork);
+
+            sendEvent({
+              type: "done",
+              conversation: persisted.updatedConversation,
+              userMessage: persisted.savedUserMsg,
+              assistantMessage: persisted.savedAssistantMsg,
+            });
+          } catch (err) {
+            console.error("Streaming chat error:", err);
+            resolveBgTask?.(async () => undefined);
+            sendEvent({
+              type: "error",
+              error: "Something went wrong while processing your message.",
+            });
+          } finally {
+            controller.close();
+          }
         },
       });
 
-      // Cache clean first-turn KB replies for 24h (skip live job searches so jobs stay fresh)
-      if (
-        faqCacheKey &&
-        result.validation.passed &&
-        result.liveJobs.length === 0 &&
-        result.classification.category !== "Job Opportunities"
-      ) {
-        await setCachedPayload({
-          cacheKey: faqCacheKey,
-          cacheType: "kb_faq",
-          payload: {
-            replyText: result.replyText,
-            category: result.classification.category,
-            intent: result.classification.intent,
-            entities: result.classification.entities,
-            liveJobs: [],
-          },
-          ttlMinutes: 24 * 60,
-        });
-      }
-    }
-
-    // 4. If user didn't give explicit feedback on the previous turn, save AI mood guess separately
-    if (needsPriorSentiment && lastAssistantMsg && result.classification.prior_turn_ai_sentiment) {
-      const inferred = result.classification.prior_turn_ai_sentiment;
-      await supabase
-        .from("messages")
-        .update({ ai_sentiment: inferred })
-        .eq("id", lastAssistantMsg.id)
-        .is("human_feedback", null);
-
-      // Update conversation-level sentiment only if human feedback hasn't already set it
-      if (conversation.sentiment_source !== "human_provided") {
-        await supabase
-          .from("conversations")
-          .update({
-            final_sentiment: inferred,
-            sentiment_source: "ai_evaluated",
-          })
-          .eq("id", conversationId);
-      }
-    }
-
-    // 5. Save the user's message with its detected category and sub-intent
-    const { data: savedUserMsg, error: userInsertErr } = await supabase
-      .from("messages")
-      .insert({
-        conversation_id: conversationId,
-        role: "user",
-        content: message,
-        message_type: "text",
-        question_category: result.classification.category,
-        intent: result.classification.intent,
-      })
-      .select("*")
-      .single();
-
-    if (userInsertErr || !savedUserMsg) {
-      throw new Error(`Failed to save user message: ${userInsertErr?.message}`);
-    }
-
-    // Compute query-level token and cost summary across all stages for this turn
-    const queryTokensIn = result.usageStages.reduce((sum, s) => sum + s.inputTokens, 0);
-    const queryTokensOut = result.usageStages.reduce((sum, s) => sum + s.outputTokens, 0);
-    const queryCostUsd = Number(
-      result.usageStages.reduce((sum, s) => sum + s.costUsd, 0).toFixed(6)
-    );
-
-    // 6. Save the assistant's grounded response with baseline AI sentiment
-    // (refined on the next turn if user replies, or overridden if human clicks feedback)
-    const { data: savedAssistantMsg, error: botInsertErr } = await supabase
-      .from("messages")
-      .insert({
-        conversation_id: conversationId,
-        role: "assistant",
-        content: result.replyText,
-        message_type: result.liveJobs.length > 0 ? "job_recommendations" : "text",
-        question_category: result.classification.category,
-        intent: result.classification.intent,
-        ai_sentiment: result.classification.current_turn_ai_sentiment,
-        metadata: {
-          usageStages: result.usageStages,
-          queryTokensIn,
-          queryTokensOut,
-          queryCostUsd,
-          cacheHit,
-          ...(result.liveJobs.length > 0 ? { jobs: result.liveJobs } : {}),
+      return new Response(stream, {
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
         },
-      })
-      .select("*")
-      .single();
-
-    if (botInsertErr || !savedAssistantMsg) {
-      throw new Error(`Failed to save assistant message: ${botInsertErr?.message}`);
+      });
     }
 
-    // Set conversation-level AI sentiment if human hasn't explicitly rated this chat yet
-    if (conversation.sentiment_source !== "human_provided") {
-      await supabase
-        .from("conversations")
-        .update({
-          final_sentiment: result.classification.current_turn_ai_sentiment,
-          sentiment_source: "ai_evaluated",
-        })
-        .eq("id", conversationId);
-    }
+    const cacheHit = Boolean(cachedFaq);
+    const result = cachedFaq
+      ? buildCachedPipelineResult(cachedFaq)
+      : await runChatPipeline({
+          userMessage: message,
+          recentHistory,
+          activeEntities: conversation.active_entities ?? [],
+          activeResumeProfile: conversation.active_resume_profile ?? null,
+          evaluatePriorSentiment: needsPriorSentiment,
+          optionalJobSearch: runOptionalJobSearch,
+        });
 
-    // 7. Save active entities for future follow-ups + update conversation totals
-    if (result.classification.entities.length > 0) {
-      await supabase
-        .from("conversations")
-        .update({ active_entities: result.classification.entities })
-        .eq("id", conversationId);
-    }
-
-    await recordStageUsageAndTotals({
-      conversationId,
-      messageId: savedAssistantMsg.id,
-      stages: result.usageStages,
+    const persisted = await persistChatTurn({
+      conversation,
+      message,
+      result,
+      cacheHit,
+      faqCacheKey,
+      needsPriorSentiment,
+      lastAssistantMsg,
     });
 
-    const { data: updatedConversation } = await supabase
-      .from("conversations")
-      .select("*")
-      .eq("id", conversationId)
-      .single();
+    after(persisted.runBackgroundWork);
 
     return NextResponse.json({
-      conversation: updatedConversation,
-      userMessage: savedUserMsg,
-      assistantMessage: savedAssistantMsg,
+      conversation: persisted.updatedConversation,
+      userMessage: persisted.savedUserMsg,
+      assistantMessage: persisted.savedAssistantMsg,
     });
   } catch (err) {
     console.error("Error in POST /api/chat:", err);

@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { runChatPipeline } from "../src/lib/agent/pipeline";
+import { loadLocalEnv, matchesAnySynonym } from "./evalHelpers";
 
 interface EvalCase {
   id: string;
@@ -25,36 +26,6 @@ interface EvalCase {
   requires_abstention: boolean;
   must_contain: string[];
   must_not_contain: string[];
-}
-
-// Load .env.local manually so `npm run eval` works smoothly from CLI
-function loadLocalEnv() {
-  const envPath = path.join(process.cwd(), ".env.local");
-  if (!fs.existsSync(envPath)) return;
-
-  const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eqIndex = trimmed.indexOf("=");
-    if (eqIndex === -1) continue;
-    const key = trimmed.slice(0, eqIndex).trim();
-    const val = trimmed.slice(eqIndex + 1).trim();
-    if (!process.env[key]) {
-      process.env[key] = val;
-    }
-  }
-}
-
-/**
- * Checks whether a phrase or pipe-separated synonym group ("26 Feb|February 26")
- * appears in the lowercased model response.
- */
-function matchesAnySynonym(answerLower: string, pattern: string): boolean {
-  return pattern
-    .split("|")
-    .map((part) => part.trim().toLowerCase())
-    .some((part) => part.length > 0 && answerLower.includes(part));
 }
 
 async function main() {

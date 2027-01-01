@@ -85,7 +85,7 @@ async function withGeminiRetry<T>(
         fn(attempt.model),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new Error("Gemini request timeout (10s)")),
+            () => reject(new Error("Gemini request timeout (8s)")),
             GEMINI_CALL_TIMEOUT_MS
           );
         }),
@@ -116,6 +116,31 @@ function getGeminiClient(): GoogleGenAI {
   return cachedClient;
 }
 
+interface GeminiUsageMeta {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  cachedContentTokenCount?: number;
+}
+
+interface UsageTotals {
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+function addAttemptUsage(totals: UsageTotals, model: string, meta?: GeminiUsageMeta): void {
+  if (!meta) return;
+  const input = meta.promptTokenCount ?? 0;
+  const cached = meta.cachedContentTokenCount ?? 0;
+  const output = (meta.candidatesTokenCount ?? 0) + (meta.thoughtsTokenCount ?? 0);
+  totals.inputTokens += input;
+  totals.outputTokens += output;
+  totals.costUsd = Number(
+    (totals.costUsd + calculateTokenCostUsd(model, input, output, cached)).toFixed(6)
+  );
+}
+
 /**
  * Pulls exact input, output, thinking, and cached token counts from Gemini's
  * response (when exposed by the model) for accurate estimated USD cost accounting.
@@ -124,12 +149,7 @@ function buildUsageRecord(
   stage: PipelineStage,
   model: string,
   latencyMs: number,
-  usageMetadata?: {
-    promptTokenCount?: number;
-    candidatesTokenCount?: number;
-    thoughtsTokenCount?: number;
-    cachedContentTokenCount?: number;
-  }
+  usageMetadata?: GeminiUsageMeta
 ): StageUsageRecord {
   const inputTokens = usageMetadata?.promptTokenCount ?? 0;
   const cachedTokens = usageMetadata?.cachedContentTokenCount ?? 0;
@@ -179,8 +199,103 @@ export async function callGeminiText(params: {
 }
 
 /**
+ * Streams a Gemini text response chunk-by-chunk for real-time chat rendering
+ * while still extracting final token usage metadata from the stream.
+ */
+export async function callGeminiTextStream(params: {
+  stage: PipelineStage;
+  systemInstruction: string;
+  prompt: string;
+  temperature?: number;
+  onDelta: (chunkText: string) => void;
+}): Promise<{ text: string; usage: StageUsageRecord }> {
+  const model = getGeminiModelName();
+  const ai = getGeminiClient();
+  const startedAt = Date.now();
+
+  const { result: stream, usedModel } = await withGeminiRetry(model, (m) =>
+    ai.models.generateContentStream({
+      model: m,
+      contents: params.prompt,
+      config: {
+        systemInstruction: params.systemInstruction,
+        temperature: params.temperature ?? 0.2,
+      },
+    })
+  );
+
+  let fullText = "";
+  let lastUsageMeta:
+    | {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        thoughtsTokenCount?: number;
+        cachedContentTokenCount?: number;
+      }
+    | undefined;
+
+  for await (const chunk of stream) {
+    if (chunk.usageMetadata) {
+      lastUsageMeta = chunk.usageMetadata as typeof lastUsageMeta;
+    }
+    const delta = chunk.text ?? "";
+    if (delta) {
+      fullText += delta;
+      params.onDelta(delta);
+    }
+  }
+
+  const latencyMs = Date.now() - startedAt;
+  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, lastUsageMeta);
+
+  return { text: fullText.trim(), usage };
+}
+
+async function executeStructuredGemini<T>(params: {
+  stage: PipelineStage;
+  systemInstruction: string;
+  contents: unknown;
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>;
+  temperature?: number;
+}): Promise<{ data: T; usage: StageUsageRecord }> {
+  const model = getGeminiModelName();
+  const ai = getGeminiClient();
+  const startedAt = Date.now();
+  const totals: UsageTotals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+
+  const { result: validated, usedModel } = await withGeminiRetry(model, async (m) => {
+    const response = await ai.models.generateContent({
+      model: m,
+      contents: params.contents as Parameters<typeof ai.models.generateContent>[0]["contents"],
+      config: {
+        systemInstruction: params.systemInstruction,
+        temperature: params.temperature ?? 0.1,
+        responseMimeType: "application/json",
+      },
+    });
+    const meta = response.usageMetadata as GeminiUsageMeta | undefined;
+    // Record every attempt's exact tokens & model rate (including failed JSON retries)
+    addAttemptUsage(totals, m, meta);
+
+    const parsed = safeParseModelJson(response.text ?? "{}");
+    return params.schema.parse(parsed);
+  });
+
+  return {
+    data: validated,
+    usage: {
+      stage: params.stage,
+      model: usedModel,
+      inputTokens: totals.inputTokens,
+      outputTokens: totals.outputTokens,
+      costUsd: totals.costUsd,
+      latencyMs: Date.now() - startedAt,
+    },
+  };
+}
+
+/**
  * Calls Gemini expecting a JSON object and safely validates it with Zod.
- * If the model wraps JSON in markdown fences, we strip them cleanly before parsing.
  */
 export async function callGeminiJson<T>(params: {
   stage: PipelineStage;
@@ -189,49 +304,13 @@ export async function callGeminiJson<T>(params: {
   schema: z.ZodType<T, z.ZodTypeDef, unknown>;
   temperature?: number;
 }): Promise<{ data: T; usage: StageUsageRecord }> {
-  const model = getGeminiModelName();
-  const ai = getGeminiClient();
-  const startedAt = Date.now();
-
-  let extraPromptTokens = 0;
-  let extraOutputTokens = 0;
-
-  const { result: parsedOut, usedModel } = await withGeminiRetry(model, async (m) => {
-    const response = await ai.models.generateContent({
-      model: m,
-      contents: params.prompt,
-      config: {
-        systemInstruction: params.systemInstruction,
-        temperature: params.temperature ?? 0.1,
-        responseMimeType: "application/json",
-      },
-    });
-    const meta = response.usageMetadata as
-      | { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number }
-      | undefined;
-
-    try {
-      const parsed = safeParseModelJson(response.text ?? "{}");
-      const validated = params.schema.parse(parsed);
-      return { validated, usageMetadata: meta };
-    } catch (err) {
-      // Count tokens consumed on retried JSON attempts so cost tracking stays honest
-      extraPromptTokens += meta?.promptTokenCount ?? 0;
-      extraOutputTokens +=
-        (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0);
-      throw err;
-    }
+  return executeStructuredGemini({
+    stage: params.stage,
+    systemInstruction: params.systemInstruction,
+    contents: params.prompt,
+    schema: params.schema,
+    temperature: params.temperature,
   });
-
-  const latencyMs = Date.now() - startedAt;
-  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, {
-    promptTokenCount: (parsedOut.usageMetadata?.promptTokenCount ?? 0) + extraPromptTokens,
-    candidatesTokenCount:
-      (parsedOut.usageMetadata?.candidatesTokenCount ?? 0) + extraOutputTokens,
-    thoughtsTokenCount: parsedOut.usageMetadata?.thoughtsTokenCount ?? 0,
-  });
-
-  return { data: parsedOut.validated, usage };
 }
 
 /**
@@ -245,35 +324,19 @@ export async function callGeminiPdfJson<T>(params: {
   pdfBuffer: Buffer;
   schema: z.ZodType<T, z.ZodTypeDef, unknown>;
 }): Promise<{ data: T; usage: StageUsageRecord }> {
-  const model = getGeminiModelName();
-  const ai = getGeminiClient();
-  const startedAt = Date.now();
-
-  const { result: parsedOut, usedModel } = await withGeminiRetry(model, async (m) => {
-    const response = await ai.models.generateContent({
-      model: m,
-      contents: [
-        {
-          inlineData: {
-            mimeType: "application/pdf",
-            data: params.pdfBuffer.toString("base64"),
-          },
+  return executeStructuredGemini({
+    stage: params.stage,
+    systemInstruction: params.systemInstruction,
+    contents: [
+      {
+        inlineData: {
+          mimeType: "application/pdf",
+          data: params.pdfBuffer.toString("base64"),
         },
-        { text: params.prompt },
-      ],
-      config: {
-        systemInstruction: params.systemInstruction,
-        temperature: 0.1,
-        responseMimeType: "application/json",
       },
-    });
-    const parsed = safeParseModelJson(response.text ?? "{}");
-    const validated = params.schema.parse(parsed);
-    return { validated, usageMetadata: response.usageMetadata };
+      { text: params.prompt },
+    ],
+    schema: params.schema,
+    temperature: 0.1,
   });
-
-  const latencyMs = Date.now() - startedAt;
-  const usage = buildUsageRecord(params.stage, usedModel, latencyMs, parsedOut.usageMetadata);
-
-  return { data: parsedOut.validated, usage };
 }

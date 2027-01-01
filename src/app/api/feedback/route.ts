@@ -12,7 +12,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
-import { getSupabaseAdmin } from "@/lib/supabase";
+import { findActiveConversation, getSupabaseAdmin } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 
@@ -40,15 +40,9 @@ export async function POST(req: Request) {
     const { conversationId, messageId, feedback } = parsed.data;
     const supabase = getSupabaseAdmin();
 
-    // Confirm this conversation belongs to the requesting visitor
-    const { data: conv, error: convErr } = await supabase
-      .from("conversations")
-      .select("id")
-      .eq("id", conversationId)
-      .eq("visitor_id", visitorId)
-      .single();
-
-    if (convErr || !conv) {
+    // Confirm this active conversation belongs to the requesting visitor
+    const conv = await findActiveConversation(conversationId, visitorId);
+    if (!conv) {
       return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
     }
 

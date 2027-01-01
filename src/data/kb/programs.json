@@ -1,34 +1,37 @@
 {
   "_about": "Structured facts for Alumnx AI Labs programs, pricing (with GST), schedules, and plan comparisons taken directly from Section 3 of the official Knowledge Base.",
   "source": "Official Alumnx AI Labs Knowledge Base (Section 3)",
+  "shared_ai_fde_accelerator_details": {
+    "family": "AI FDE Accelerator",
+    "duration": "6 weeks, live",
+    "cohort_dates": "18 Jan to 26 Feb 2027",
+    "demo_day": "Saturday, 27 Feb 2027",
+    "weekly_commitment": "Plan for about 4 to 5 hours per weekday, including self-paced videos, plus Saturday project session.",
+    "schedule": {
+      "self_paced_videos": "Every day (short self-paced videos on the day's topic)",
+      "live_sessions_with_vijender": "Mon to Fri, 9:00 to 10:00 PM IST",
+      "daily_assessment_and_interview_prep": "Mon to Fri, 7:30 to 8:00 PM IST",
+      "ta_doubt_and_debugging_support": "Mon to Fri, 11:00 AM to 1:00 PM IST and 5:00 to 7:00 PM IST",
+      "saturday_hands_on_project": "Saturday, 11:00 AM to 4:00 PM IST (building the AI Orchard Agent)"
+    },
+    "core_skills": [
+      "LLM APIs",
+      "AI Agents",
+      "Retrieval-Augmented Generation (RAG)",
+      "Model Context Protocol (MCP)",
+      "Evaluation and Observability",
+      "AI Security and Guardrails",
+      "Production Deployment"
+    ]
+  },
   "programs": [
     {
       "id": "ai-fde-accelerator-standard",
       "name": "AI FDE Accelerator (Standard)",
       "family": "AI FDE Accelerator",
       "who_it_is_for": "Engineers with 1 to 8 years of experience moving into AI and FDE roles. No prior AI experience is needed, but participants should be comfortable programming.",
-      "duration": "6 weeks, live",
-      "cohort_dates": "18 Jan to 26 Feb 2027",
-      "demo_day": "Saturday, 27 Feb 2027",
       "fee_total_incl_gst": "₹20,060",
       "fee_breakdown": "₹17,000 + 18% GST",
-      "weekly_commitment": "Plan for about 4 to 5 hours per weekday, including self-paced videos, plus Saturday project session.",
-      "schedule": {
-        "self_paced_videos": "Every day (short self-paced videos on the day's topic)",
-        "live_sessions_with_vijender": "Mon to Fri, 9:00 to 10:00 PM IST",
-        "daily_assessment_and_interview_prep": "Mon to Fri, 7:30 to 8:00 PM IST",
-        "ta_doubt_and_debugging_support": "Mon to Fri, 11:00 AM to 1:00 PM IST and 5:00 to 7:00 PM IST",
-        "saturday_hands_on_project": "Saturday, 11:00 AM to 4:00 PM IST (building the AI Orchard Agent)"
-      },
-      "core_skills": [
-        "LLM APIs",
-        "AI Agents",
-        "Retrieval-Augmented Generation (RAG)",
-        "Model Context Protocol (MCP)",
-        "Evaluation and Observability",
-        "AI Security and Guardrails",
-        "Production Deployment"
-      ],
       "included_features": {
         "full_6_week_curriculum_and_live_sessions": true,
         "daily_videos_and_ta_support": true,
@@ -44,28 +47,8 @@
       "name": "AI FDE Accelerator with Placement Support",
       "family": "AI FDE Accelerator",
       "who_it_is_for": "Engineers with 1 to 8 years of experience moving into AI and FDE roles who also want placement training, mock interviews, and Vijender's placement support.",
-      "duration": "6 weeks, live",
-      "cohort_dates": "18 Jan to 26 Feb 2027",
-      "demo_day": "Saturday, 27 Feb 2027",
       "fee_total_incl_gst": "₹25,000",
       "fee_breakdown": "₹21,186 + 18% GST",
-      "weekly_commitment": "Plan for about 4 to 5 hours per weekday, including self-paced videos, plus Saturday project session.",
-      "schedule": {
-        "self_paced_videos": "Every day (short self-paced videos on the day's topic)",
-        "live_sessions_with_vijender": "Mon to Fri, 9:00 to 10:00 PM IST",
-        "daily_assessment_and_interview_prep": "Mon to Fri, 7:30 to 8:00 PM IST",
-        "ta_doubt_and_debugging_support": "Mon to Fri, 11:00 AM to 1:00 PM IST and 5:00 to 7:00 PM IST",
-        "saturday_hands_on_project": "Saturday, 11:00 AM to 4:00 PM IST (building the AI Orchard Agent)"
-      },
-      "core_skills": [
-        "LLM APIs",
-        "AI Agents",
-        "Retrieval-Augmented Generation (RAG)",
-        "Model Context Protocol (MCP)",
-        "Evaluation and Observability",
-        "AI Security and Guardrails",
-        "Production Deployment"
-      ],
       "included_features": {
         "full_6_week_curriculum_and_live_sessions": true,
         "daily_videos_and_ta_support": true,

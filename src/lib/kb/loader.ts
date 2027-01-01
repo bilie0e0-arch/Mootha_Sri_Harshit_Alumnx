@@ -36,10 +36,22 @@ function readSectionFromDisk(key: KbSectionKey): string {
   const existing = kbCache.get(key);
   if (existing !== undefined) return existing;
 
-  const filePath = path.join(process.cwd(), "src", "data", "kb", SECTION_FILES[key]);
+  const fileName = SECTION_FILES[key];
+  const filePath = path.join(process.cwd(), "src", "data", "kb", fileName);
   const raw = fs.readFileSync(filePath, "utf8");
-  kbCache.set(key, raw);
-  return raw;
+
+  // Compact JSON files once at load time to trim whitespace tokens with zero data loss
+  let content = raw;
+  if (fileName.endsWith(".json")) {
+    try {
+      content = JSON.stringify(JSON.parse(raw));
+    } catch {
+      content = raw;
+    }
+  }
+
+  kbCache.set(key, content);
+  return content;
 }
 
 /**
@@ -59,20 +71,29 @@ export function loadKbSections(keys: KbSectionKey[]): string {
 }
 
 /**
- * Returns the polite fallback text used when a question is genuinely outside
- * what the Alumnx AI Labs Knowledge Base covers.
+ * Returns a warm, natural fallback reply without exposing internal jargon
+ * ("Knowledge Base"): hands Alumnx gaps to support, and politely scopes off-topic asks.
  */
-export function getAbstentionReply(): string {
+export function getAbstentionReply(isOffTopic = false): string {
   const rawPolicies = readSectionFromDisk("policies");
   try {
-    const parsed = JSON.parse(rawPolicies) as { abstention_template?: string };
-    if (parsed.abstention_template) {
+    const parsed = JSON.parse(rawPolicies) as {
+      abstention_template?: string;
+      off_topic_template?: string;
+    };
+    if (isOffTopic && parsed.off_topic_template) {
+      return parsed.off_topic_template;
+    }
+    if (!isOffTopic && parsed.abstention_template) {
       return parsed.abstention_template;
     }
   } catch {
     // Fall back to safe hardcoded message if JSON is ever malformed
   }
-  return "That specific information is not available in the Alumnx AI Labs Knowledge Base. Please contact the Alumnx team at support@alumnx.com or +91 99490 14298 (WhatsApp).";
+
+  return isOffTopic
+    ? "I'm sorry, I cannot help with that question—I'm here to assist with Alumnx AI Labs programs, career guidance, and job matching."
+    : "I'm sorry, I do not have those details right now. Please feel free to reach out to the Alumnx team at support@alumnx.com or +91 99490 14298 (WhatsApp), and they'll be happy to help.";
 }
 
 /**

@@ -56,14 +56,14 @@ export interface ResumeProfile {
   searchKeywords: string[];
 }
 
-// A single job recommendation shown as a WhatsApp card with portal link and match rationale
+// A single job recommendation shown as a card with portal link and match rationale
 export interface RankedJobCard {
   id: string;
   title: string;
   company: string;
   location: string;
   url: string;
-  matchScore: number;
+  matchScore: number | null;
   matchedSkills: string[];
   missingSkills: string[];
   reason: string;
@@ -86,6 +86,7 @@ export interface ChatMessageRecord {
     queryTokensIn?: number;
     queryTokensOut?: number;
     queryCostUsd?: number;
+    pricingVersion?: string;
     cacheHit?: boolean;
   };
   question_category: QuestionCategory | null;

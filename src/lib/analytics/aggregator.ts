@@ -1,0 +1,277 @@
+/**
+ * Pure aggregation helpers that transform Supabase conversation, message,
+ * and LLM usage rows into the Scope 3 Admin Analytics payload.
+ */
+
+import type { QuestionCategory } from "@/types";
+
+const IST_DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const ALL_CATEGORIES: QuestionCategory[] = [
+  "Programs & Courses",
+  "Job Opportunities",
+  "Admission & Cohorts",
+  "Career Guidance",
+  "Others",
+];
+
+/** Formats an ISO timestamp into an Asia/Kolkata calendar date key (YYYY-MM-DD). */
+function toIstDayKey(isoString: string): string {
+  try {
+    return IST_DATE_FORMATTER.format(new Date(isoString));
+  } catch {
+    return String(isoString).slice(0, 10);
+  }
+}
+
+function toSafeCategory(value: unknown): QuestionCategory {
+  return ALL_CATEGORIES.includes(value as QuestionCategory)
+    ? (value as QuestionCategory)
+    : "Others";
+}
+
+function pct(part: number, total: number): number {
+  return total > 0 ? Math.round((part / total) * 100) : 0;
+}
+
+/** Aggregates raw database rows into KPIs, breakdowns, trends, and table rows. */
+export function buildAnalyticsSummary(params: {
+  conversations: Array<Record<string, unknown>>;
+  messages: Array<Record<string, unknown>>;
+  logs: Array<Record<string, unknown>>;
+}) {
+  const { conversations, messages, logs } = params;
+  const userMessages = messages.filter((m) => m.role === "user");
+  const assistantMessages = messages.filter((m) => m.role === "assistant");
+
+  const totalConversations = conversations.length;
+  const totalQueries = userMessages.length;
+  const totalTokens = logs.reduce(
+    (sum, l) => sum + Number(l.input_tokens ?? 0) + Number(l.output_tokens ?? 0),
+    0
+  );
+  const estimatedCostUsd = Number(
+    logs.reduce((sum, l) => sum + Number(l.cost_usd ?? 0), 0).toFixed(6)
+  );
+
+  // Categorize user queries and count greetings vs off-topic vs resume uploads
+  const categoryCounts = new Map<string, number>();
+  const categorySentimentMap = new Map<
+    string,
+    { happy: number; neutral: number; not_happy: number }
+  >();
+  for (const cat of ALL_CATEGORIES) {
+    categoryCounts.set(cat, 0);
+    categorySentimentMap.set(cat, { happy: 0, neutral: 0, not_happy: 0 });
+  }
+
+  let smallTalkQueries = 0;
+  let outOfDomainQueries = 0;
+  let resumeUploads = 0;
+
+  for (const m of userMessages) {
+    const cat = toSafeCategory(m.question_category);
+    categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1);
+    if (m.intent === "greeting" || m.intent === "acknowledgement") smallTalkQueries++;
+    else if (m.intent === "out_of_domain") outOfDomainQueries++;
+    if (m.message_type === "resume_upload") resumeUploads++;
+  }
+
+  const substantiveQueries = Math.max(0, totalQueries - smallTalkQueries - outOfDomainQueries);
+  const questionTypes = ALL_CATEGORIES.map((category) => {
+    const count = categoryCounts.get(category) ?? 0;
+    return { category, count, percentage: pct(count, totalQueries) };
+  });
+
+  // Evaluate sentiment, feedback origin, FAQ cache hits, and job match scores
+  let happyCount = 0;
+  let neutralCount = 0;
+  let notHappyCount = 0;
+  let humanProvidedCount = 0;
+  let aiEvaluatedCount = 0;
+  let cacheHitsCount = 0;
+  let nonCachedTextTurns = 0;
+  let nonCachedTextCostSum = 0;
+  let resumeMatchedTurns = 0;
+  let jobScoreSum = 0;
+  let jobScoreCount = 0;
+
+  for (const m of assistantMessages) {
+    const meta = (m.metadata ?? {}) as {
+      cacheHit?: boolean;
+      queryCostUsd?: number;
+      jobs?: Array<{ matchScore?: number | null }>;
+    };
+
+    const jobs = meta.jobs ?? [];
+    if ((m.message_type === "job_recommendations" || jobs.length > 0) && jobs.length > 0) {
+      resumeMatchedTurns++;
+      for (const job of jobs) {
+        if (typeof job.matchScore === "number") {
+          jobScoreSum += job.matchScore;
+          jobScoreCount++;
+        }
+      }
+    }
+
+    if (meta.cacheHit) {
+      cacheHitsCount++;
+    } else if (m.message_type === "text" && Number(meta.queryCostUsd ?? 0) > 0) {
+      nonCachedTextTurns++;
+      nonCachedTextCostSum += Number(meta.queryCostUsd ?? 0);
+    }
+
+    const effectiveSentiment = (m.human_feedback ?? m.ai_sentiment) as string | null;
+    if (!effectiveSentiment) continue;
+
+    if (m.human_feedback) humanProvidedCount++;
+    else if (m.ai_sentiment) aiEvaluatedCount++;
+
+    const bucket = categorySentimentMap.get(toSafeCategory(m.question_category));
+    if (effectiveSentiment === "happy") {
+      happyCount++;
+      if (bucket) bucket.happy++;
+    } else if (effectiveSentiment === "neutral") {
+      neutralCount++;
+      if (bucket) bucket.neutral++;
+    } else if (effectiveSentiment === "not_happy") {
+      notHappyCount++;
+      if (bucket) bucket.not_happy++;
+    }
+  }
+
+  const categorySentiment = ALL_CATEGORIES.map((category) => {
+    const bucket = categorySentimentMap.get(category) ?? { happy: 0, neutral: 0, not_happy: 0 };
+    const total = bucket.happy + bucket.neutral + bucket.not_happy;
+    return { category, ...bucket, total, happyRatePct: pct(bucket.happy, total) };
+  });
+
+  const avgLiveTextCostUsd =
+    nonCachedTextTurns > 0 ? nonCachedTextCostSum / nonCachedTextTurns : 0.0012;
+  const estimatedCacheSavingsUsd = Number((cacheHitsCount * avgLiveTextCostUsd).toFixed(6));
+  const totalRatedResponses = happyCount + neutralCount + notHappyCount;
+
+  // Aggregate daily usage, per-stage latency, and conversation totals inside the window
+  const dailyMap = new Map<string, { date: string; tokens: number; costUsd: number }>();
+  const stageMap = new Map<
+    string,
+    { stage: string; tokens: number; costUsd: number; calls: number; latencySumMs: number }
+  >();
+  const convWindowUsageMap = new Map<
+    string,
+    { tokensIn: number; tokensOut: number; costUsd: number }
+  >();
+
+  for (const log of logs) {
+    const dayKey = toIstDayKey(String(log.created_at));
+    const inTok = Number(log.input_tokens ?? 0);
+    const outTok = Number(log.output_tokens ?? 0);
+    const cost = Number(log.cost_usd ?? 0);
+    const latency = Number(log.latency_ms ?? 0);
+
+    const dayEntry = dailyMap.get(dayKey) ?? { date: dayKey, tokens: 0, costUsd: 0 };
+    dayEntry.tokens += inTok + outTok;
+    dayEntry.costUsd = Number((dayEntry.costUsd + cost).toFixed(6));
+    dailyMap.set(dayKey, dayEntry);
+
+    const stageKey = String(log.stage || "other");
+    const stageEntry = stageMap.get(stageKey) ?? {
+      stage: stageKey,
+      tokens: 0,
+      costUsd: 0,
+      calls: 0,
+      latencySumMs: 0,
+    };
+    stageEntry.tokens += inTok + outTok;
+    stageEntry.costUsd = Number((stageEntry.costUsd + cost).toFixed(6));
+    stageEntry.calls += 1;
+    stageEntry.latencySumMs += latency;
+    stageMap.set(stageKey, stageEntry);
+
+    const convId = log.conversation_id ? String(log.conversation_id) : "";
+    if (convId) {
+      const convUsage = convWindowUsageMap.get(convId) ?? {
+        tokensIn: 0,
+        tokensOut: 0,
+        costUsd: 0,
+      };
+      convUsage.tokensIn += inTok;
+      convUsage.tokensOut += outTok;
+      convUsage.costUsd = Number((convUsage.costUsd + cost).toFixed(6));
+      convWindowUsageMap.set(convId, convUsage);
+    }
+  }
+
+  const firstUserMsgByConv = new Map<string, string>();
+  for (const m of userMessages) {
+    const cid = String(m.conversation_id);
+    if (!firstUserMsgByConv.has(cid)) {
+      firstUserMsgByConv.set(cid, String(m.content ?? ""));
+    }
+  }
+
+  return {
+    kpis: {
+      totalConversations,
+      totalQueries,
+      substantiveQueries,
+      smallTalkQueries,
+      outOfDomainQueries,
+      totalTokens,
+      estimatedCostUsd,
+      totalRatedResponses,
+      satisfactionRatePct: pct(happyCount, totalRatedResponses),
+      cacheHitsCount,
+      cacheHitRatePct: pct(cacheHitsCount, assistantMessages.length),
+      estimatedCacheSavingsUsd,
+    },
+    resumeMetrics: {
+      resumeUploads,
+      resumeMatchedTurns,
+      avgMatchScore: jobScoreCount > 0 ? Math.round(jobScoreSum / jobScoreCount) : null,
+    },
+    questionTypes,
+    categorySentiment,
+    sentimentDistribution: [
+      { label: "Happy", key: "happy", count: happyCount, percentage: pct(happyCount, totalRatedResponses) },
+      { label: "Neutral", key: "neutral", count: neutralCount, percentage: pct(neutralCount, totalRatedResponses) },
+      { label: "Not happy", key: "not_happy", count: notHappyCount, percentage: pct(notHappyCount, totalRatedResponses) },
+    ],
+    feedbackSources: [
+      { label: "Human Provided", key: "human_provided", count: humanProvidedCount, percentage: pct(humanProvidedCount, totalRatedResponses) },
+      { label: "AI Evaluated", key: "ai_evaluated", count: aiEvaluatedCount, percentage: pct(aiEvaluatedCount, totalRatedResponses) },
+    ],
+    usageTrend: Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date)),
+    stageBreakdown: Array.from(stageMap.values())
+      .map((st) => ({
+        stage: st.stage,
+        tokens: st.tokens,
+        costUsd: st.costUsd,
+        calls: st.calls,
+        avgLatencyMs: st.calls > 0 ? Math.round(st.latencySumMs / st.calls) : 0,
+      }))
+      .sort((a, b) => b.costUsd - a.costUsd),
+    recentConversations: conversations.slice(0, 15).map((conv) => {
+      const id = String(conv.id);
+      const windowUsage = convWindowUsageMap.get(id);
+      const isDeletedByUser = Boolean(conv.deleted_by_user_at);
+      return {
+        id,
+        sampleQuestion: isDeletedByUser
+          ? "Deleted by user (metrics retained)"
+          : firstUserMsgByConv.get(id) ?? String(conv.title ?? ""),
+        feedback: (conv.final_sentiment as string | null) ?? null,
+        sentimentSource: (conv.sentiment_source as string | null) ?? null,
+        tokensIn: windowUsage?.tokensIn ?? 0,
+        tokensOut: windowUsage?.tokensOut ?? 0,
+        costUsd: windowUsage?.costUsd ?? 0,
+        updatedAt: String(conv.updated_at ?? ""),
+      };
+    }),
+  };
+}

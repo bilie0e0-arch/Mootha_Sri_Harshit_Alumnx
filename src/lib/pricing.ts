@@ -25,6 +25,11 @@ const MODEL_RATES: Record<string, ModelPriceRate> = {
     outputPerMillionUsd: 2.50,
     cachedInputPerMillionUsd: 0.03,
   },
+  "gemini-flash-lite-latest": {
+    inputPerMillionUsd: 0.25,
+    outputPerMillionUsd: 1.50,
+    cachedInputPerMillionUsd: 0.025,
+  },
   "gemini-3-flash-preview": {
     inputPerMillionUsd: 0.50,
     outputPerMillionUsd: 3.00,

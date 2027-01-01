@@ -7,16 +7,29 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { hashPassword, setSessionCookie } from "@/lib/auth";
+import { getClientIp, hashPassword, setSessionCookie } from "@/lib/auth";
 import { checkAuthRateLimit, getSupabaseAdmin } from "@/lib/supabase";
 import type { AuthUser } from "@/types";
 
 export const runtime = "nodejs";
 
 const RegisterSchema = z.object({
-  name: z.string().trim().min(2).max(60),
-  email: z.string().trim().email().max(120),
-  password: z.string().min(4).max(100),
+  name: z.string().trim().min(2, "Full name must be at least 2 characters.").max(60),
+  email: z
+    .string()
+    .trim()
+    .email("Please enter a valid email address.")
+    .max(120)
+    .refine((val) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val), {
+      message: "Please enter a valid email address with a domain (e.g. name@example.com).",
+    }),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters long.")
+    .max(100)
+    .refine((val) => /[a-zA-Z]/.test(val) && /\d/.test(val), {
+      message: "Password must include at least one letter and one number.",
+    }),
 });
 
 export async function POST(req: Request) {
@@ -25,15 +38,21 @@ export async function POST(req: Request) {
     const parsed = RegisterSchema.safeParse(body);
 
     if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message;
       return NextResponse.json(
-        { error: "Please provide a valid name, email, and password (min 4 characters)." },
+        { error: firstIssue || "Please provide a valid name, email, and password." },
         { status: 400 }
       );
     }
 
     const emailLower = parsed.data.email.toLowerCase();
-    const allowed = await checkAuthRateLimit(emailLower);
-    if (!allowed) {
+    const clientIp = getClientIp(req);
+    const [emailAllowed, ipAllowed] = await Promise.all([
+      checkAuthRateLimit(emailLower),
+      clientIp !== "unknown" ? checkAuthRateLimit(`ip:${clientIp}`, 30, 15) : Promise.resolve(true),
+    ]);
+
+    if (!emailAllowed || !ipAllowed) {
       return NextResponse.json(
         { error: "Too many registration attempts. Please wait 15 minutes and try again." },
         { status: 429 }

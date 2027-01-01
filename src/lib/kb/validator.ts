@@ -16,9 +16,12 @@ export interface ValidationReport {
   warnings: string[];
 }
 
+/** Checks an assistant draft against abstention boundaries, dummy traps, job disclaimers, and KB prices. */
 export function validateGroundedResponse(params: {
   draftText: string;
   classification: ClassificationResult;
+  kbContext?: string;
+  userMessage?: string;
 }): ValidationReport {
   let text = params.draftText.trim();
   const warnings: string[] = [];
@@ -30,7 +33,7 @@ export function validateGroundedResponse(params: {
 
     if (mentionsMoney || !mentionsNotAvailable) {
       warnings.push("Abstention policy enforcement triggered: replaced ungrounded draft with safe fallback.");
-      text = getAbstentionReply();
+      text = getAbstentionReply(params.classification.intent === "out_of_domain");
     }
     return { finalText: text, passed: warnings.length === 0, warnings };
   }
@@ -58,6 +61,29 @@ export function validateGroundedResponse(params: {
     if (!hasDisclaimer) {
       warnings.push("Appended mandatory job-guarantee disclaimer.");
       text = `Alumnx AI Labs **does not guarantee a job**.\n\n${text}`;
+    }
+  }
+
+  // 4. Verify any rupee amounts mentioned in the draft actually exist in retrieved KB context
+  //    (allows politely quoting back a wrong figure from the user's message only to negate it)
+  if (params.kbContext) {
+    const normalizedKb = params.kbContext.replace(/,/g, "");
+    const normalizedUserMsg = (params.userMessage ?? "").replace(/,/g, "");
+    const rupeeMatches = text.match(/₹\s*[\d,]+/g) ?? [];
+
+    for (const rawAmount of rupeeMatches) {
+      const digits = rawAmount.replace(/[₹,\s]/g, "");
+      if (!digits) continue;
+      const inKb = normalizedKb.includes(digits);
+      const userMentionedAndNegated =
+        normalizedUserMsg.includes(digits) &&
+        /\b(not|isn't|is not|instead|rather|actually)\b/i.test(text);
+
+      if (!inKb && !userMentionedAndNegated) {
+        warnings.push(`Blocked unverified rupee amount ("${rawAmount}") not present in retrieved KB context.`);
+        text = getAbstentionReply(params.classification.intent === "out_of_domain");
+        return { finalText: text, passed: false, warnings };
+      }
     }
   }
 

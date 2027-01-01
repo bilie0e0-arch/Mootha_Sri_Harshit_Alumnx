@@ -11,7 +11,7 @@
 import { z } from "zod";
 import { callGeminiJson } from "@/lib/gemini";
 import type { KbSectionKey } from "@/lib/kb/loader";
-import type { QuestionCategory, SentimentValue, StageUsageRecord } from "@/types";
+import type { QuestionCategory, StageUsageRecord } from "@/types";
 
 export const ClassificationSchema = z.object({
   category: z.enum([
@@ -37,8 +37,10 @@ export const ClassificationSchema = z.object({
       ])
     )
     .default([]),
+  abstention_mode: z.enum(["none", "partial", "full"]).default("none"),
   requires_abstention: z.boolean().default(false),
   job_keyword_query: z.string().nullable().default(null),
+  small_talk_reply: z.string().nullable().default(null),
   prior_turn_ai_sentiment: z
     .enum(["happy", "neutral", "not_happy"])
     .nullable()
@@ -50,51 +52,48 @@ export const ClassificationSchema = z.object({
 
 export type ClassificationResult = z.infer<typeof ClassificationSchema>;
 
-const CLASSIFIER_SYSTEM_PROMPT = `You are Stage 1 (Router & Classifier) for the Alumnx AI Labs assistant.
+export const CLASSIFIER_SYSTEM_PROMPT = `You are Stage 1 (Router & Classifier) for the Alumnx AI Labs assistant.
 Return ONLY valid JSON matching the exact schema requested.
 
-Available top-level categories (pick exactly one using this clear boundary):
-- "Admission & Cohorts": ANY question primarily about money/fees/GST/cost of a program, cohort start/end dates, session timings, support duration, weekly hours, eligibility/experience requirements, cohort size limits, FDE Talent Hunt rules/prizes/dates, or admission policy gaps (refund, EMI, stipends, scholarships)
-- "Programs & Courses": course offerings overview, curriculum/week-by-week syllabus, weekly projects, Saturday capstone content, plan feature comparisons (Standard vs Placement features), corporate AI training, or applied AI projects
-- "Job Opportunities": resume upload/analysis, job searches on Alumnx Jobs, matching roles, skills for recommended jobs
-- "Career Guidance": FDE vs AI/ML/DS role advice, career roadmap, interview prep, common mistakes, and ALL alumni success stories
-- "Others": about Alumnx AI Labs mission/overview, founder Vijender Pochampally bio, contact details, greetings, or completely unrelated off-topic questions
+Available top-level categories (pick exactly one):
+- "Admission & Cohorts": program fees/GST/cost, cohort dates, session timings, support duration, weekly commitment, eligibility/experience requirements, cohort size limits, competition/event rules/prizes/dates, or admission policy gaps (refunds, EMI, stipends, scholarships)
+- "Programs & Courses": course offerings overview, week-by-week syllabus/curriculum, weekly projects, capstone content, plan feature comparisons, corporate training, or applied AI projects
+- "Job Opportunities": resume upload/analysis, job searches on Alumnx Jobs, matching roles, or skills for recommended jobs
+- "Career Guidance": AI/ML/FDE role comparisons, career roadmap, interview prep, common engineering mistakes, and alumni outcomes/testimonials
+- "Others": company overview/mission, founder biography, contact info, greetings, or completely off-topic questions
 
 Available Knowledge Base sections (pick ALL relevant sections):
-- "programs": AI FDE Accelerator (Standard ₹20,060 / Placement Support ₹25,000), Personalised AI Mentorship (₹1,25,000), dates (18 Jan–26 Feb 2027), timings, Demo Day (27 Feb 2027), eligibility, job-guarantee disclaimer
-- "curriculum": Week 1–6 topics, weekly projects, Saturday AI Orchard Agent capstone & Demo Day (27 Feb 2027), differentiators
-- "founder_company": About Alumnx AI Labs, full list of offerings (Programs, FDE Talent Hunt, Applied AI projects, Corporate AI training, Workshops, Jobs board, Blog), Vijender Pochampally bio, email/phone/address
-- "projects": 5 applied-AI projects (pet vet WhatsApp agent, PDF RAG, algo trading, capacitor CV, farm yield drone)
-- "alumni": 9 named alumni success stories (Deepanshu, Sravan, Sai Santhosh, Sowjanya, Naveen Hemanth, Vamsi Vardhan, Vishal Pund, Ramu Nukavarapu, Saathvik Sheerla)
-- "talent_hunt": FDE Talent Hunt rules, solo participation, prizes, deliverables, schedule (including 28 vs 29 Dec / 6 vs 7 Jan conflict)
-- "career_advice": Role differences (AI Eng / ML Eng / DS / FDE), 7-step roadmap, projects, interview prep, common mistakes, career stage advice
-- "policies": Source precedence, dummy-data blocklist, known KB gaps, abstention contact template
+- "programs": Programs, pricing & GST, dates, timings, eligibility, cohort limits, and job-guarantee policy
+- "curriculum": Weekly topics, weekly projects, capstone, Demo Day, and differentiators
+- "founder_company": Company overview, full list of offerings, founder bio, and contact details
+- "projects": Applied AI projects built by the Alumnx team
+- "alumni": Alumni career transition stories and testimonials
+- "talent_hunt": FDE Talent Hunt challenge rules, prizes, deliverables, and schedule (with conflict metadata)
+- "career_advice": Role comparisons, career roadmap, interview prep, and common mistakes
+- "policies": Source precedence, placeholder-claim guardrails, documented KB gaps, and abstention contact template
 
-CRITICAL RULES:
+ROUTING RULES:
 1. Multi-section retrieval:
-   - "What programs does Alumnx offer?" -> include BOTH ["programs", "founder_company"].
-   - Capstone / Demo Day questions -> include BOTH ["curriculum", "programs"].
-   - Talent Hunt stipend questions -> set requires_abstention = true and include ["policies", "talent_hunt"].
-2. Follow-up awareness: Look closely at recent conversation history and active_entities. If the user asks a short follow-up like "What about the one with placement?" or "What do we demo that Saturday?", carry forward the entity (e.g. "AI FDE Accelerator") and include the right KB section.
-3. Genuine KB Gaps (set requires_abstention = true and include "policies"):
-   - Refund or cancellation policy
-   - EMI or installment payment options
-   - Exact pricing for Corporate AI Training (category = "Programs & Courses")
-   - Exact monthly stipend for the Talent Hunt internship (sections = ["policies", "talent_hunt"])
-   - Student discounts or scholarships
-   - Future cohort dates after February 2027
-   - Names/salaries of Teaching Assistants
-   - General world facts or unrelated trivia (stock prices, weather, politics, etc.)
-4. IMPORTANT: Do NOT set requires_abstention = true for:
-   - "Does Alumnx guarantee a job?" -> That IS answered in "programs" and "policies" (explicitly no guarantee!).
-   - Dummy-trap questions mentioning "12-week AI FDE Apprenticeship" or "Jan 19, 2027" -> Set requires_abstention = false and include "programs" so Stage 3 corrects the user with real facts (AI FDE Accelerator, 6 weeks, 18 Jan 2027).
-   - Job questions ("Can you review my resume?", "Search AI Engineer jobs") -> Set category = "Job Opportunities", requires_abstention = false. When asking to upload/review a resume, set intent = "resume_upload_prompt". When asking to search a role/skill, set intent = "keyword_job_search" and job_keyword_query = short phrase (e.g. "AI Engineer").
-5. Sentiment Evaluation Rubric (do NOT lazily default everything to "neutral"):
-   - "happy": user shows appreciation/gratitude ("thanks", "great", "awesome", "helpful", "got it"), enthusiasm ("nice, how do I join?", "cool, check my resume"), or constructive positive engagement.
-   - "not_happy": user pushes back, expresses frustration/confusion ("that's wrong", "didn't answer my question", "not helpful", "too expensive", "useless", "still confused"), or repeats an unanswered question impatiently.
-   - "neutral": plain, matter-of-fact transactional question with neither warmth nor frustration ("What is the fee?", "Where is the office?").
-   - Set "prior_turn_ai_sentiment" (only when evaluate_prior_sentiment is true) judging how satisfied the user seems with the assistant's previous answer. Otherwise null.
-   - Always set "current_turn_ai_sentiment" judging the user's current tone/engagement level so even 1-message chats receive a fair sentiment score.`;
+   - Broad company/program-offering overview questions -> include ["programs", "founder_company"].
+   - Questions about any named program or mentorship eligibility, prerequisites, or fees -> ALWAYS include "programs" (category = "Admission & Cohorts" for eligibility/fees).
+   - Capstone or Demo Day questions -> include ["curriculum", "programs"].
+   - Questions about undocumented policies or event stipends -> include "policies" alongside any relevant section.
+2. Follow-up awareness: Check recent conversation history and active_entities to carry forward the active program or topic on short follow-up questions.
+3. Abstention boundary (set "abstention_mode" carefully):
+   - "full" (requires_abstention = true): Whenever the user's current question itself asks about undocumented Alumnx details (refunds, EMI, corporate training pricing, internship stipend amounts, scholarships/discounts, post-cohort future dates, staff/TA names or profiles)—EVEN if a program was mentioned in earlier turns—OR unrelated off-topic questions (company valuation, coding homework/LeetCode, weather, stock picks, general trivia; for off-topic asks set intent = "out_of_domain").
+   - "partial" (requires_abstention = false): ONLY when the user explicitly asks TWO distinct questions in the same message where one IS documented and the other is missing (e.g., asking for the program fee AND asking about EMI options). Include the relevant factual KB section(s) + "policies".
+   - "none" (requires_abstention = false): Normal KB-supported questions, job-guarantee questions, job/resume queries, or queries with misspelled names or wrong/placeholder program facts (route to "programs" + "policies" so Stage 3 corrects them).
+   - Interpret user spelling mistakes, abbreviations, and Hinglish/informal phrasing generously—do NOT mark "full" just because program or plan names are misspelled.
+   - Do NOT abstain for job-guarantee questions (documented in "programs" and "policies"), job/resume queries, or queries containing wrong/placeholder program names or dates (route to "programs" + "policies" so Stage 3 corrects them with real KB facts).
+4. Job & greeting routing:
+   - For "Job Opportunities" queries: when the user asks to upload or review a resume, set intent = "resume_upload_prompt"; when they ask to search a role or skill in text, set intent = "keyword_job_search" and job_keyword_query to a concise role/skill phrase.
+   - For pure greetings, acknowledgements, or small talk with no KB/job question (intent = "greeting" or "acknowledgement", relevant_kb_sections = [], abstention_mode = "none"), set small_talk_reply to a warm, brief, natural 1-line human response (never list a menu of topics). Otherwise set small_talk_reply to null.
+5. Sentiment Evaluation Rubric (do NOT default everything to "neutral"):
+   - "happy": user expresses appreciation/gratitude, enthusiasm, or constructive positive engagement.
+   - "not_happy": user pushes back, expresses frustration/confusion, or repeats an unanswered question impatiently.
+   - "neutral": matter-of-fact informational question, unclear typo, or random gibberish with neither warmth nor frustration.
+   - Set "prior_turn_ai_sentiment" (only when evaluate_prior_sentiment is true) judging satisfaction with the previous assistant turn; otherwise null.
+   - Always set "current_turn_ai_sentiment" for the user's current tone so 1-message chats also receive an accurate sentiment score.`;
 
 export async function classifyUserQuery(params: {
   userMessage: string;
@@ -126,8 +125,10 @@ Return JSON with keys:
   "intent": string,
   "entities": string[],
   "relevant_kb_sections": string[],
+  "abstention_mode": "none" | "partial" | "full",
   "requires_abstention": boolean,
   "job_keyword_query": string | null,
+  "small_talk_reply": string | null,
   "prior_turn_ai_sentiment": "happy" | "neutral" | "not_happy" | null,
   "current_turn_ai_sentiment": "happy" | "neutral" | "not_happy"
 }`;
@@ -141,6 +142,8 @@ Return JSON with keys:
 
   // Safety guarantee: ensure sections are unique valid keys
   const uniqueSections = Array.from(new Set(data.relevant_kb_sections)) as KbSectionKey[];
+  const abstentionMode = data.abstention_mode ?? (data.requires_abstention ? "full" : "none");
+  const requiresAbstention = abstentionMode === "full";
 
   return {
     classification: {
@@ -148,15 +151,13 @@ Return JSON with keys:
       intent: data.intent,
       entities: data.entities ?? [],
       relevant_kb_sections: uniqueSections,
-      requires_abstention: data.requires_abstention ?? false,
+      abstention_mode: abstentionMode,
+      requires_abstention: requiresAbstention,
       job_keyword_query: data.job_keyword_query ?? null,
+      small_talk_reply: data.small_talk_reply ?? null,
       prior_turn_ai_sentiment: data.prior_turn_ai_sentiment ?? null,
       current_turn_ai_sentiment: data.current_turn_ai_sentiment ?? "neutral",
     },
     usage,
   };
-}
-
-export function normalizeSentiment(val: SentimentValue | null): SentimentValue | null {
-  return val ?? null;
 }

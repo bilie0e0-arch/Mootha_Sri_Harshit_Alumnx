@@ -94,20 +94,76 @@ function scoreExperienceFit(jobText: string, candidateYears: number | null): {
   return { points: 18, note: "Aligned with general experience level" };
 }
 
+const SKILL_ALIASES: Record<string, string[]> = {
+  js: ["javascript"],
+  javascript: ["js"],
+  ts: ["typescript"],
+  typescript: ["ts"],
+  py: ["python"],
+  python: ["py"],
+  reactjs: ["react", "react.js"],
+  react: ["reactjs", "react.js"],
+  nodejs: ["node", "node.js"],
+  node: ["nodejs", "node.js"],
+  nextjs: ["next.js", "next"],
+  postgres: ["postgresql"],
+  postgresql: ["postgres"],
+  ml: ["machine learning"],
+  "machine learning": ["ml"],
+  dl: ["deep learning"],
+  "deep learning": ["dl"],
+  cv: ["computer vision"],
+  "computer vision": ["cv"],
+  nlp: ["natural language processing"],
+  llm: ["llms", "large language models"],
+  llms: ["llm", "large language models"],
+};
+
+/** Strips separators so variants like "Next.js" and "nextjs" match reliably. */
+function normalizeCompactSkill(text: string): string {
+  return text.toLowerCase().replace(/[.\s_-]+/g, "");
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Checks if a skill or its common alias appears cleanly inside job or resume text. */
+function skillAppearsInText(skill: string, lowerText: string, compactText: string): boolean {
+  const lower = skill.trim().toLowerCase();
+  if (!lower) return false;
+
+  const variants = [lower, ...(SKILL_ALIASES[lower] ?? [])];
+  for (const variant of variants) {
+    // Use word boundaries for very short terms ("c", "r", "go", "js") to avoid substring false positives
+    if (variant.length <= 2) {
+      const boundaryRe = new RegExp(`(^|[^a-z0-9+#])${escapeRegex(variant)}([^a-z0-9+#]|$)`, "i");
+      if (boundaryRe.test(lowerText)) return true;
+    } else {
+      if (lowerText.includes(variant)) return true;
+      const compactVariant = normalizeCompactSkill(variant);
+      if (compactVariant.length >= 3 && compactText.includes(compactVariant)) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Transparent 100-point deterministic scorer:
  * Skills (40%) + Experience (25%) + Role Relevance (20%) + Education (15%).
  */
 function computeWeightedScore(job: RawPortalJob, profile: ResumeProfile): ScoredCandidate {
   const jobText = `${job.title} ${job.company} ${job.description} ${job.skills.join(" ")}`.toLowerCase();
-  const candidateSkillsLower = profile.skills.map((s) => s.toLowerCase());
+  const compactJobText = normalizeCompactSkill(jobText);
+  const candidateSkillsJoined = profile.skills.join(" | ").toLowerCase();
+  const compactCandidateSkills = normalizeCompactSkill(candidateSkillsJoined);
 
   // 1. Skills Match (40 pts)
   const matchedFromProfile = profile.skills.filter((s) =>
-    s.length > 1 && jobText.includes(s.toLowerCase())
+    skillAppearsInText(s, jobText, compactJobText)
   );
   const missingFromJob = job.skills.filter(
-    (req) => !candidateSkillsLower.some((cs) => cs.includes(req.toLowerCase()) || req.toLowerCase().includes(cs))
+    (req) => !skillAppearsInText(req, candidateSkillsJoined, compactCandidateSkills)
   );
 
   const skillDenominator = Math.max(3, Math.min(8, job.skills.length || 5));
@@ -130,10 +186,10 @@ function computeWeightedScore(job: RawPortalJob, profile: ResumeProfile): Scored
     }
   }
 
-  // 4. Education Match (15 pts)
+  // 4. Education Match (15 pts — only differentiate when a posting explicitly asks for a degree)
   const hasEducation = profile.education.length > 0;
   const requiresSpecificDegree = /\b(phd|m\.tech|master|b\.tech|degree)\b/i.test(job.description);
-  const eduPoints = hasEducation ? 15 : requiresSpecificDegree ? 6 : 12;
+  const eduPoints = requiresSpecificDegree ? (hasEducation ? 15 : 6) : 15;
 
   const totalScore = Math.min(99, Math.max(25, skillPoints + exp.points + rolePoints + eduPoints));
 
@@ -146,6 +202,7 @@ function computeWeightedScore(job: RawPortalJob, profile: ResumeProfile): Scored
   };
 }
 
+/** Deduplicates, scores, sorts, and adds tailored 1-2 sentence rationales for the top jobs. */
 export async function rankJobsForProfile(params: {
   profile: ResumeProfile;
   rawJobs: RawPortalJob[];
@@ -158,10 +215,15 @@ export async function rankJobsForProfile(params: {
     return { rankedJobs: [], usage: null };
   }
 
-  // Score every candidate deterministically and select the Top N
+  // Score every candidate deterministically and select the Top N (with consistent tie-breaking)
   const scoredTop = uniqueJobs
     .map((job) => computeWeightedScore(job, params.profile))
-    .sort((a, b) => b.matchScore - a.matchScore)
+    .sort(
+      (a, b) =>
+        b.matchScore - a.matchScore ||
+        a.job.title.localeCompare(b.job.title) ||
+        a.job.id.localeCompare(b.job.id)
+    )
     .slice(0, limit);
 
   // Ask Gemini only to write concise, human-friendly match explanations (keeping deterministic scores & URLs)

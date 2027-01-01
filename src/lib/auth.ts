@@ -14,8 +14,14 @@ const SESSION_COOKIE_NAME = "alumnx_session";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 function getAuthSecret(): string {
-  // In production on Vercel, always set AUTH_SECRET in Environment Variables
-  return process.env.AUTH_SECRET || "local-dev-fallback-secret-change-in-prod";
+  const secret = process.env.AUTH_SECRET?.trim();
+  if (secret) return secret;
+
+  // Never allow a public fallback secret in production deployments
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Missing AUTH_SECRET environment variable in production.");
+  }
+  return "local-dev-fallback-secret-change-in-prod";
 }
 
 /**
@@ -31,13 +37,19 @@ export function hashPassword(password: string): string {
  * Verifies a plain password against a stored "salt:hash" string safely.
  */
 export function verifyPassword(password: string, storedHash: string): boolean {
-  const parts = storedHash.split(":");
-  if (parts.length !== 2) return false;
-  const [salt, originalHex] = parts;
-  const derivedBuf = crypto.scryptSync(password, salt, 64);
-  const originalBuf = Buffer.from(originalHex, "hex");
-  if (derivedBuf.length !== originalBuf.length) return false;
-  return crypto.timingSafeEqual(derivedBuf, originalBuf);
+  try {
+    const parts = storedHash.split(":");
+    if (parts.length !== 2) return false;
+    const [salt, originalHex] = parts;
+    if (!salt || !originalHex) return false;
+
+    const derivedBuf = crypto.scryptSync(password, salt, 64);
+    const originalBuf = Buffer.from(originalHex, "hex");
+    if (derivedBuf.length !== originalBuf.length) return false;
+    return crypto.timingSafeEqual(derivedBuf, originalBuf);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -134,4 +146,13 @@ export async function setSessionCookie(user: AuthUser): Promise<void> {
 export async function clearSessionCookie(): Promise<void> {
   const store = await cookies();
   store.delete(SESSION_COOKIE_NAME);
+}
+
+/**
+ * Extracts the caller's IP address for shared auth rate limiting.
+ */
+export function getClientIp(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0].trim();
+  return req.headers.get("x-real-ip")?.trim() || "unknown";
 }

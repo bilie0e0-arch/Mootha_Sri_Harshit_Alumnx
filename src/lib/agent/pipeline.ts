@@ -1,15 +1,17 @@
 /**
  * What this file does:
  * Cleanly orchestrates all 4 stages of the Knowledge-Grounded Chat Pipeline:
- *   Stage 1 -> Classify intent, category, entities, sections, and prior-turn mood
+ *   Stage 1 -> Classify intent, category, entities, sections, small-talk, and mood
  *   Stage 2 -> Deterministically load intact KB sections (no vector DB)
- *   Stage 3 -> Generate concise grounded reply
- *   Stage 4 -> Validate facts, block dummy data, and enforce abstention rules
- * Both /api/chat and our 45-question eval runner call this exact function.
+ *   Stage 3 -> Generate concise grounded reply (standard or live-streamed)
+ *   Stage 4 -> Validate facts, block unverified amounts/claims, and enforce policy rules
  */
 
 import { classifyUserQuery, type ClassificationResult } from "@/lib/agent/classifier";
-import { generateGroundedResponse } from "@/lib/agent/responder";
+import {
+  generateGroundedResponse,
+  generateGroundedResponseStream,
+} from "@/lib/agent/responder";
 import { loadKbSections, type KbSectionKey } from "@/lib/kb/loader";
 import { validateGroundedResponse, type ValidationReport } from "@/lib/kb/validator";
 import type { RankedJobCard, ResumeProfile, StageUsageRecord } from "@/types";
@@ -21,6 +23,8 @@ export interface ChatPipelineInput {
   activeResumeProfile: ResumeProfile | null;
   evaluatePriorSentiment: boolean;
   optionalJobSearch?: (keyword: string) => Promise<RankedJobCard[]>;
+  onStageStatus?: (status: string) => void;
+  onTextDelta?: (chunkText: string) => void;
 }
 
 export interface ChatPipelineOutput {
@@ -32,44 +36,13 @@ export interface ChatPipelineOutput {
   usageStages: StageUsageRecord[];
 }
 
-// Deterministic fast path for simple 1-2 word greetings & acknowledgements (0 LLM tokens)
-const SIMPLE_GREETING_RE = /^(hi+|hello+|hey+|good\s*(morning|afternoon|evening)|namaste)[!.\s]*$/i;
-const SIMPLE_THANKS_RE = /^(thanks|thank\s*you|ty|ok+|okay|cool|got\s*it|bye)[!.\s]*$/i;
-
+/** Runs the 4-stage pipeline: classify, load KB sections, stream/generate reply, and validate policy. */
 export async function runChatPipeline(input: ChatPipelineInput): Promise<ChatPipelineOutput> {
   const usageStages: StageUsageRecord[] = [];
-  const trimmed = input.userMessage.trim();
 
-  if (SIMPLE_GREETING_RE.test(trimmed) || SIMPLE_THANKS_RE.test(trimmed)) {
-    const isThanks = SIMPLE_THANKS_RE.test(trimmed);
-    const replyText = isThanks
-      ? "You're welcome! Let me know if you have questions about Alumnx AI Labs programs or want to upload your PDF/Word resume for job matches."
-      : "Hi! I'm the Alumnx AI Labs Assistant. Ask me about our AI FDE Accelerator, curriculum, fees, or upload your PDF/Word resume to find matching jobs.";
+  input.onStageStatus?.("Understanding your question...");
 
-    return {
-      replyText,
-      classification: {
-        category: "Others",
-        intent: isThanks ? "acknowledgement" : "greeting",
-        entities: input.activeEntities,
-        relevant_kb_sections: [],
-        requires_abstention: false,
-        job_keyword_query: null,
-        prior_turn_ai_sentiment: input.evaluatePriorSentiment
-          ? isThanks
-            ? "happy"
-            : "neutral"
-          : null,
-        current_turn_ai_sentiment: isThanks ? "happy" : "neutral",
-      },
-      retrievedSections: [],
-      validation: { finalText: replyText, passed: true, warnings: [] },
-      liveJobs: [],
-      usageStages: [],
-    };
-  }
-
-  // Stage 1: Understand category, sub-intent, entities, and prior/current mood
+  // Stage 1: Understand category, sub-intent, entities, small talk, and mood
   const { classification, usage: stage1Usage } = await classifyUserQuery({
     userMessage: input.userMessage,
     recentHistory: input.recentHistory,
@@ -80,44 +53,54 @@ export async function runChatPipeline(input: ChatPipelineInput): Promise<ChatPip
   usageStages.push(stage1Usage);
 
   // Stage 2: Deterministic Retrieval Controller (0 tokens, intact KB files)
-  // Only short-circuit to pure abstention when no factual KB section was selected.
-  // If any factual KB section was selected, let Stage 3 actually read it before deciding!
-  const factualSections = classification.relevant_kb_sections.filter((s) => s !== "policies");
-  const effectiveClassification =
-    classification.requires_abstention && factualSections.length > 0
-      ? { ...classification, requires_abstention: false }
-      : classification;
-
-  const retrievedSections = effectiveClassification.requires_abstention
+  const baseSections = classification.requires_abstention
     ? (["policies"] as KbSectionKey[])
-    : effectiveClassification.relevant_kb_sections;
+    : classification.relevant_kb_sections;
+
+  // Automatically include policies alongside program/talent_hunt sections so
+  // source precedence and dummy-claim guards stay in KB data rather than prompts
+  const retrievedSections =
+    !classification.requires_abstention &&
+    (baseSections.includes("programs") || baseSections.includes("talent_hunt")) &&
+    !baseSections.includes("policies")
+      ? ([...baseSections, "policies"] as KbSectionKey[])
+      : baseSections;
 
   const kbContext = loadKbSections(retrievedSections);
 
   // Optional live MCP keyword search when user asks about jobs in text chat
   let liveJobs: RankedJobCard[] = [];
   if (
-    effectiveClassification.category === "Job Opportunities" &&
-    effectiveClassification.job_keyword_query &&
+    classification.category === "Job Opportunities" &&
+    classification.job_keyword_query &&
     input.optionalJobSearch
   ) {
+    input.onStageStatus?.("Searching Alumnx Jobs...");
     try {
-      liveJobs = await input.optionalJobSearch(effectiveClassification.job_keyword_query);
+      liveJobs = await input.optionalJobSearch(classification.job_keyword_query);
     } catch {
       // If MCP times out during text chat, Stage 3 still responds cleanly
       liveJobs = [];
     }
   }
 
-  // Stage 3: Grounded Response Generator
-  const { draftText, usage: stage3Usage } = await generateGroundedResponse({
+  // Stage 3: Grounded Response Generator (streamed live when onTextDelta is supplied)
+  const responderArgs = {
     userMessage: input.userMessage,
     recentHistory: input.recentHistory,
-    classification: effectiveClassification,
+    classification,
     kbContext,
     activeResumeProfile: input.activeResumeProfile,
     liveJobsContext: liveJobs,
-  });
+  };
+
+  const { draftText, usage: stage3Usage } = input.onTextDelta
+    ? await generateGroundedResponseStream({
+        ...responderArgs,
+        onDelta: input.onTextDelta,
+      })
+    : await generateGroundedResponse(responderArgs);
+
   if (stage3Usage) {
     usageStages.push(stage3Usage);
   }
@@ -125,24 +108,14 @@ export async function runChatPipeline(input: ChatPipelineInput): Promise<ChatPip
   // Stage 4: Deterministic Output Validation & Policy Enforcement
   const validation = validateGroundedResponse({
     draftText,
-    classification: effectiveClassification,
+    classification,
+    kbContext,
+    userMessage: input.userMessage,
   });
-
-  // Preserve accurate abstention telemetry if Stage 1 flagged a gap and Stage 3 confirmed it
-  const stage3ConfirmedGap =
-    /\b(not|no information|doesn't|does not|isn't|is not)\b.{0,40}\b(knowledge base|available|mentioned|specified|listed)\b/i.test(
-      validation.finalText
-    );
-  const finalClassification = {
-    ...effectiveClassification,
-    requires_abstention:
-      effectiveClassification.requires_abstention ||
-      (classification.requires_abstention && stage3ConfirmedGap),
-  };
 
   return {
     replyText: validation.finalText,
-    classification: finalClassification,
+    classification,
     retrievedSections,
     validation,
     liveJobs,

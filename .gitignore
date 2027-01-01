@@ -10,9 +10,10 @@ tsconfig.tsbuildinfo
 .env.local
 .env.*.local
 
-# Keep the local reference PDF and personal form diagrams on disk only
+# Keep the local reference PDF, generated stress report, and personal form diagrams on disk only
 knowledge base google doc.pdf
 docs/diagrams/
+eval/stress-report.md
 
 # OS and editor noise
 .DS_Store

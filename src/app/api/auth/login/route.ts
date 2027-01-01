@@ -8,7 +8,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { hashPassword, setSessionCookie, verifyPassword } from "@/lib/auth";
+import { getClientIp, hashPassword, setSessionCookie, verifyPassword } from "@/lib/auth";
 import { checkAuthRateLimit, getSupabaseAdmin } from "@/lib/supabase";
 import type { AuthUser } from "@/types";
 
@@ -38,8 +38,13 @@ export async function POST(req: Request) {
     const emailLower = parsed.data.email.toLowerCase();
     const password = parsed.data.password;
 
-    const allowed = await checkAuthRateLimit(emailLower);
-    if (!allowed) {
+    const clientIp = getClientIp(req);
+    const [emailAllowed, ipAllowed] = await Promise.all([
+      checkAuthRateLimit(emailLower),
+      clientIp !== "unknown" ? checkAuthRateLimit(`ip:${clientIp}`, 30, 15) : Promise.resolve(true),
+    ]);
+
+    if (!emailAllowed || !ipAllowed) {
       return NextResponse.json(
         { error: "Too many login attempts. Please wait 15 minutes and try again." },
         { status: 429 }

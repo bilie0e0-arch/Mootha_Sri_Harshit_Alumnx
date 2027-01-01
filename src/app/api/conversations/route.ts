@@ -1,15 +1,20 @@
 /**
- * What this file does:
- * Lets the WhatsApp sidebar load all past conversations belonging ONLY to the
- * currently signed-in user (GET /api/conversations) or load one thread's messages
- * (GET /api/conversations?conversationId=...).
+ * Serves private conversation lists, thread history (GET /api/conversations),
+ * and soft-delete with PII scrubbing (DELETE /api/conversations) while
+ * keeping historical analytics and LLM cost logs accurate.
  */
 
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { getSupabaseAdmin } from "@/lib/supabase";
+import {
+  findActiveConversation,
+  getSupabaseAdmin,
+  listActiveConversations,
+  softDeleteConversation,
+} from "@/lib/supabase";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
@@ -25,14 +30,8 @@ export async function GET(req: Request) {
     const supabase = getSupabaseAdmin();
 
     if (conversationId) {
-      const { data: conversation, error: convErr } = await supabase
-        .from("conversations")
-        .select("*")
-        .eq("id", conversationId)
-        .eq("visitor_id", visitorId)
-        .single();
-
-      if (convErr || !conversation) {
+      const conversation = await findActiveConversation(conversationId, visitorId);
+      if (!conversation) {
         return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
       }
 
@@ -46,31 +45,24 @@ export async function GET(req: Request) {
         throw new Error(msgErr.message);
       }
 
-      return NextResponse.json({ conversation, messages: messages ?? [] });
+      return NextResponse.json(
+        { conversation, messages: messages ?? [] },
+        { headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
     }
 
-    const { data: conversations, error } = await supabase
-      .from("conversations")
-      .select("*")
-      .eq("visitor_id", visitorId)
-      .order("updated_at", { ascending: false })
-      .limit(50);
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return NextResponse.json({ conversations: conversations ?? [] });
+    const conversations = await listActiveConversations(visitorId);
+    return NextResponse.json(
+      { conversations },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     console.error("Error in GET /api/conversations:", err);
     return NextResponse.json({ error: "Failed to load conversations." }, { status: 500 });
   }
 }
 
-/**
- * Deletes a single conversation (plus its messages, logs, and saved resume profile)
- * owned by the currently signed-in user.
- */
+/** Soft-deletes a conversation from the user's view and clears saved resume PII. */
 export async function DELETE(req: Request) {
   try {
     const user = await getSessionUser();
@@ -84,17 +76,7 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "conversationId is required." }, { status: 400 });
     }
 
-    const supabase = getSupabaseAdmin();
-    const { error } = await supabase
-      .from("conversations")
-      .delete()
-      .eq("id", conversationId)
-      .eq("visitor_id", user.id);
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
+    await softDeleteConversation(conversationId, user.id);
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("Error in DELETE /api/conversations:", err);

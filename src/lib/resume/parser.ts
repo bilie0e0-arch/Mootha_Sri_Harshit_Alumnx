@@ -15,7 +15,8 @@ import type { ResumeProfile, StageUsageRecord } from "@/types";
 export const MAX_RESUME_BYTES = 4 * 1024 * 1024; // 4 MB limit stays safely under Vercel's 4.5 MB cap
 
 const ResumeProfileSchema = z.object({
-  candidateSummary: z.string().min(1),
+  isResume: z.boolean().default(true),
+  candidateSummary: z.string().default(""),
   skills: z.array(z.string()).default([]),
   experienceYears: z.number().nullable().default(null),
   targetRoles: z.array(z.string()).default([]),
@@ -25,25 +26,49 @@ const ResumeProfileSchema = z.object({
 
 const EXTRACTION_SYSTEM_PROMPT = `You are a careful resume analyst.
 Extract ONLY facts explicitly present in the candidate's resume. Never invent skills or degrees.
+Only include a skill in "skills" if that exact skill or tool literally appears in the resume—never infer or add unmentioned tools.
 Return valid JSON matching:
 {
-  "candidateSummary": "2-sentence factual summary of experience and strengths",
+  "isResume": true if this document is a candidate resume/CV, false if it is an unrelated document (invoice, textbook, blank scan, article, etc.),
+  "candidateSummary": "2-sentence factual summary written directly to the candidate in second person ('You are...' / 'You have...'), never third person (or empty string if isResume is false)",
   "skills": ["list of concrete technical & domain skills"],
-  "experienceYears": number or null,
+  "experienceYears": total full-time professional years as a number (use 0 for students/freshers with only internships or projects, or null only if unclear),
   "targetRoles": ["1 to 3 best-fit job titles like AI Engineer, Data Scientist, Full Stack Developer"],
   "education": ["degrees and institutions mentioned"],
   "searchKeywords": ["2 to 3 short 1-2 word job search phrases for Alumnx Jobs portal, e.g. 'AI Engineer', 'React', 'Python'"]
 }`;
 
-export async function parseResumeBuffer(params: {
+/** Ensures the extracted document is an actual resume with usable career details. */
+function toValidatedProfile(data: z.infer<typeof ResumeProfileSchema>): ResumeProfile {
+  const skills = data.skills ?? [];
+  const targetRoles = data.targetRoles ?? [];
+  const education = data.education ?? [];
+
+  if (!data.isResume || (skills.length === 0 && targetRoles.length === 0 && education.length === 0)) {
+    throw new Error(
+      "This file does not appear to be a resume or CV. Please upload a valid .pdf or .docx resume."
+    );
+  }
+
+  return {
+    candidateSummary: data.candidateSummary || "You have shared your resume for matching.",
+    skills,
+    experienceYears: data.experienceYears ?? null,
+    targetRoles,
+    education,
+    searchKeywords: data.searchKeywords ?? [],
+  };
+}
+
+/**
+ * Validates size (<= 4 MB), extension/MIME, and magic bytes (%PDF or PK zip header)
+ * synchronously before any DB rate-limit or Gemini calls run.
+ */
+export function validateResumeFile(params: {
   fileName: string;
   mimeType: string;
   buffer: Buffer;
-}): Promise<{
-  profile: ResumeProfile;
-  resumeSearchText: string;
-  usage: StageUsageRecord;
-}> {
+}): { isPdf: boolean } {
   if (params.buffer.byteLength > MAX_RESUME_BYTES) {
     throw new Error("Resume file exceeds 4 MB limit. Please upload a smaller PDF or Word (.docx) file.");
   }
@@ -67,19 +92,32 @@ export async function parseResumeBuffer(params: {
     throw new Error("Unsupported file format. Please upload a .pdf or .docx resume.");
   }
 
-  // Verify actual file magic-byte signatures so spoofed files are rejected early
   if (isPdf) {
     const header = params.buffer.subarray(0, 4).toString("ascii");
     if (header !== "%PDF") {
       throw new Error("Invalid PDF signature. Please upload a valid PDF resume.");
     }
-  } else if (isDocx) {
+  } else {
     const isZipHeader =
       params.buffer.byteLength >= 2 && params.buffer[0] === 0x50 && params.buffer[1] === 0x4b;
     if (!isZipHeader) {
       throw new Error("Invalid Word (.docx) signature. Please upload a valid .docx resume.");
     }
   }
+
+  return { isPdf };
+}
+
+export async function parseResumeBuffer(params: {
+  fileName: string;
+  mimeType: string;
+  buffer: Buffer;
+}): Promise<{
+  profile: ResumeProfile;
+  resumeSearchText: string;
+  usage: StageUsageRecord;
+}> {
+  const { isPdf } = validateResumeFile(params);
 
   if (isPdf) {
     const { data, usage } = await callGeminiPdfJson({
@@ -90,14 +128,7 @@ export async function parseResumeBuffer(params: {
       schema: ResumeProfileSchema,
     });
 
-    const profile: ResumeProfile = {
-      candidateSummary: data.candidateSummary,
-      skills: data.skills ?? [],
-      experienceYears: data.experienceYears ?? null,
-      targetRoles: data.targetRoles ?? [],
-      education: data.education ?? [],
-      searchKeywords: data.searchKeywords ?? [],
-    };
+    const profile = toValidatedProfile(data);
 
     const resumeSearchText = [
       profile.candidateSummary,
@@ -120,22 +151,15 @@ export async function parseResumeBuffer(params: {
   const { data, usage } = await callGeminiJson({
     stage: "resume_extraction",
     systemInstruction: EXTRACTION_SYSTEM_PROMPT,
-    prompt: `Analyze this resume text and extract the structured candidate profile JSON:\n\n${rawText.slice(0, 12000)}`,
+    prompt: `Analyze this resume text and extract the structured candidate profile JSON:\n\n${rawText.slice(0, 24000)}`,
     schema: ResumeProfileSchema,
   });
 
-  const profile: ResumeProfile = {
-    candidateSummary: data.candidateSummary,
-    skills: data.skills ?? [],
-    experienceYears: data.experienceYears ?? null,
-    targetRoles: data.targetRoles ?? [],
-    education: data.education ?? [],
-    searchKeywords: data.searchKeywords ?? [],
-  };
+  const profile = toValidatedProfile(data);
 
   return {
     profile,
-    resumeSearchText: rawText.slice(0, 6000),
+    resumeSearchText: rawText.slice(0, 8000),
     usage,
   };
 }

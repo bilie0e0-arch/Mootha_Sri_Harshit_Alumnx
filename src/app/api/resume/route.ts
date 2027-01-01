@@ -1,27 +1,32 @@
 /**
  * What this file does:
  * Handles PDF and Word (.docx) resume uploads in chat (POST /api/resume):
- *   1. Validates size (<= 4 MB) and extracts candidate profile JSON
- *   2. Calls Alumnx Jobs MCP in parallel (search_jobs_by_resume + search_jobs_by_keyword)
- *   3. Re-ranks top matching roles with clear reasons & portal URLs
- *   4. Persists the resume profile on the conversation for follow-up questions
+ *   1. Validates conversationId ownership, size (<= 4 MB), and file magic bytes
+ *   2. Extracts candidate profile JSON in memory (zero permanent file storage)
+ *   3. Runs parallel Alumnx Jobs MCP calls over 1 shared connection
+ *   4. Ranks Top 5 roles deterministically and defers telemetry logs via after()
  */
 
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
-import { searchJobsByKeywordMcp, searchJobsByResumeMcp, type RawPortalJob } from "@/lib/mcp/alumnxClient";
-import { parseResumeBuffer } from "@/lib/resume/parser";
+import { searchJobsBatchMcp, type RawPortalJob } from "@/lib/mcp/alumnxClient";
+import { PRICING_VERSION } from "@/lib/pricing";
+import { parseResumeBuffer, validateResumeFile } from "@/lib/resume/parser";
 import { rankJobsForProfile } from "@/lib/resume/ranker";
 import {
   checkGlobalDailyCap,
   checkVisitorRateLimit,
+  findActiveConversation,
   getSupabaseAdmin,
-  recordStageUsageAndTotals,
+  insertStageUsageLogs,
 } from "@/lib/supabase";
-import type { StageUsageRecord } from "@/types";
+import type { ConversationRecord, StageUsageRecord } from "@/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
+
+const UuidSchema = z.string().uuid();
 
 export async function POST(req: Request) {
   try {
@@ -33,17 +38,36 @@ export async function POST(req: Request) {
     const formData = await req.formData();
     const visitorId = user.id;
     const rawConversationId = formData.get("conversationId");
-    let conversationId = rawConversationId ? String(rawConversationId).trim() : undefined;
-    const file = formData.get("file");
+    const trimmedConvId = rawConversationId ? String(rawConversationId).trim() : "";
 
+    if (trimmedConvId && !UuidSchema.safeParse(trimmedConvId).success) {
+      return NextResponse.json({ error: "Invalid conversationId." }, { status: 400 });
+    }
+
+    const file = formData.get("file");
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "Please attach a PDF or Word (.docx) resume." }, { status: 400 });
     }
 
-    const [rate, globalAllowed] = await Promise.all([
+    // Validate size, format, and magic bytes before hitting DB rate limits or Gemini
+    const buffer = Buffer.from(await file.arrayBuffer());
+    try {
+      validateResumeFile({ fileName: file.name, mimeType: file.type, buffer });
+    } catch (validationErr) {
+      const msg =
+        validationErr instanceof Error ? validationErr.message : "Invalid resume file.";
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
+
+    const supabase = getSupabaseAdmin();
+
+    // Check rate limits and verify existing active conversation ownership in parallel
+    const [rate, globalAllowed, convMatch] = await Promise.all([
       checkVisitorRateLimit(visitorId),
       checkGlobalDailyCap(),
+      trimmedConvId ? findActiveConversation(trimmedConvId, visitorId) : Promise.resolve(null),
     ]);
+
     if (!rate.allowed || !globalAllowed) {
       return NextResponse.json(
         { error: "Request limit reached right now. Please try again later." },
@@ -51,7 +75,14 @@ export async function POST(req: Request) {
       );
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
+    let existingConversation: ConversationRecord | null = null;
+    if (trimmedConvId) {
+      if (!convMatch) {
+        return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+      }
+      existingConversation = convMatch;
+    }
+
     const usageStages: StageUsageRecord[] = [];
 
     // Stage 1: Parse resume PDF/DOCX into structured skills & keywords
@@ -62,63 +93,18 @@ export async function POST(req: Request) {
     });
     usageStages.push(parseUsage);
 
-    const supabase = getSupabaseAdmin();
-
-    // Create conversation if user uploaded a resume as their very first action
-    if (!conversationId) {
-      const { data: created, error } = await supabase
-        .from("conversations")
-        .insert({
-          visitor_id: visitorId,
-          title: `Resume Match: ${file.name.slice(0, 32)}`,
-        })
-        .select("id")
-        .single();
-
-      if (error || !created) {
-        throw new Error(`Could not create conversation: ${error?.message}`);
-      }
-      conversationId = created.id;
+    // Stage 2: Parallel MCP calls over 1 shared session (resume + up to 2 cached keywords)
+    let rawJobs: RawPortalJob[] = [];
+    let persistKeywordCaches: () => Promise<void> = async () => undefined;
+    try {
+      const batch = await searchJobsBatchMcp(resumeSearchText, profile.searchKeywords.slice(0, 2));
+      rawJobs = batch.jobs;
+      persistKeywordCaches = batch.persistKeywordCaches;
+    } catch {
+      rawJobs = [];
     }
 
-    // Save the user's uploaded file bubble in chat history
-    const { data: savedUserMsg, error: userErr } = await supabase
-      .from("messages")
-      .insert({
-        conversation_id: conversationId,
-        role: "user",
-        content: `Uploaded resume: ${file.name}`,
-        message_type: "resume_upload",
-        question_category: "Job Opportunities",
-        intent: "resume_upload",
-        metadata: {
-          fileName: file.name,
-          fileSizeBytes: file.size,
-        },
-      })
-      .select("*")
-      .single();
-
-    if (userErr || !savedUserMsg) {
-      throw new Error(`Failed to save resume message: ${userErr?.message}`);
-    }
-
-    // Stage 2: Parallel MCP calls (search_jobs_by_resume + up to 2 keyword searches)
-    const keywordsToSearch = profile.searchKeywords.slice(0, 2);
-    const mcpCalls = [
-      searchJobsByResumeMcp(resumeSearchText),
-      ...keywordsToSearch.map((kw) => searchJobsByKeywordMcp(kw)),
-    ];
-
-    const settled = await Promise.allSettled(mcpCalls);
-    const rawJobs: RawPortalJob[] = [];
-    for (const outcome of settled) {
-      if (outcome.status === "fulfilled") {
-        rawJobs.push(...outcome.value);
-      }
-    }
-
-    // Stage 3: Custom scoring, re-ranking, and match explanation
+    // Stage 3: Deterministic 100-point scoring + concise match explanations
     const { rankedJobs, usage: rankUsage } = await rankJobsForProfile({
       profile,
       rawJobs,
@@ -130,67 +116,127 @@ export async function POST(req: Request) {
 
     const assistantText =
       rankedJobs.length > 0
-        ? `Thanks for sharing your resume! Based on your background (${profile.candidateSummary}), here are the top ${rankedJobs.length} matching opportunities on the Alumnx Jobs portal:`
-        : `I analyzed your resume (${profile.candidateSummary}), but couldn't retrieve matching open roles from the Alumnx Jobs portal right now. You can browse all listings directly at https://alumnx.com/jobs or ask me which skills to highlight!`;
+        ? `Thanks for sharing your resume! ${profile.candidateSummary} Here are the top ${rankedJobs.length} matching roles on the Alumnx Jobs portal:`
+        : `I analyzed your resume. ${profile.candidateSummary} I couldn't retrieve matching open roles from the Alumnx Jobs portal right now — you can browse listings directly at https://alumnx.com/jobs or ask me which skills to highlight.`;
 
     const queryTokensIn = usageStages.reduce((sum, s) => sum + s.inputTokens, 0);
     const queryTokensOut = usageStages.reduce((sum, s) => sum + s.outputTokens, 0);
     const queryCostUsd = Number(usageStages.reduce((sum, s) => sum + s.costUsd, 0).toFixed(6));
 
-    const initialSentiment = rankedJobs.length > 0 ? "happy" : "neutral";
+    // Create new conversation if needed, preserving human_provided sentiment on existing threads
+    const sentimentPatch =
+      existingConversation?.sentiment_source === "human_provided"
+        ? {}
+        : { final_sentiment: "neutral", sentiment_source: "ai_evaluated" };
 
-    const { data: savedAssistantMsg, error: botErr } = await supabase
-      .from("messages")
-      .insert({
-        conversation_id: conversationId,
-        role: "assistant",
-        content: assistantText,
-        message_type: rankedJobs.length > 0 ? "job_recommendations" : "text",
-        question_category: "Job Opportunities",
-        intent: "resume_job_recommendations",
-        ai_sentiment: initialSentiment,
-        metadata: {
-          jobs: rankedJobs,
-          resumeProfile: profile,
-          usageStages,
-          queryTokensIn,
-          queryTokensOut,
-          queryCostUsd,
-        },
-      })
-      .select("*")
-      .single();
+    const updatedTotals = {
+      active_resume_profile: profile,
+      total_input_tokens: (existingConversation?.total_input_tokens ?? 0) + queryTokensIn,
+      total_output_tokens: (existingConversation?.total_output_tokens ?? 0) + queryTokensOut,
+      total_cost_usd: Number(
+        (Number(existingConversation?.total_cost_usd ?? 0) + queryCostUsd).toFixed(6)
+      ),
+      ...sentimentPatch,
+      updated_at: new Date().toISOString(),
+    };
 
-    if (botErr || !savedAssistantMsg) {
-      throw new Error(`Failed to save job recommendation message: ${botErr?.message}`);
+    let conversation: ConversationRecord;
+    if (existingConversation) {
+      const { data: updated, error: updErr } = await supabase
+        .from("conversations")
+        .update(updatedTotals)
+        .eq("id", existingConversation.id)
+        .select("*")
+        .single();
+      if (updErr || !updated) {
+        throw new Error(`Could not update conversation: ${updErr?.message}`);
+      }
+      conversation = updated as ConversationRecord;
+    } else {
+      const { data: created, error: createErr } = await supabase
+        .from("conversations")
+        .insert({
+          visitor_id: visitorId,
+          title: `Resume Match: ${file.name.slice(0, 32)}`,
+          ...updatedTotals,
+        })
+        .select("*")
+        .single();
+      if (createErr || !created) {
+        throw new Error(`Could not create conversation: ${createErr?.message}`);
+      }
+      conversation = created as ConversationRecord;
     }
 
-    // Save extracted profile + baseline AI sentiment on the conversation
-    await supabase
-      .from("conversations")
-      .update({
-        active_resume_profile: profile,
-        final_sentiment: initialSentiment,
-        sentiment_source: "ai_evaluated",
-      })
-      .eq("id", conversationId);
+    // Persist both chat bubbles in parallel
+    const [userMsgRes, botMsgRes] = await Promise.all([
+      supabase
+        .from("messages")
+        .insert({
+          conversation_id: conversation.id,
+          role: "user",
+          content: `Uploaded resume: ${file.name}`,
+          message_type: "resume_upload",
+          question_category: "Job Opportunities",
+          intent: "resume_upload",
+          metadata: {
+            fileName: file.name,
+            fileSizeBytes: file.size,
+          },
+        })
+        .select("*")
+        .single(),
+      supabase
+        .from("messages")
+        .insert({
+          conversation_id: conversation.id,
+          role: "assistant",
+          content: assistantText,
+          message_type: rankedJobs.length > 0 ? "job_recommendations" : "text",
+          question_category: "Job Opportunities",
+          intent: "resume_job_recommendations",
+          ai_sentiment: "neutral",
+          metadata: {
+            jobs: rankedJobs,
+            resumeProfile: profile,
+            usageStages,
+            queryTokensIn,
+            queryTokensOut,
+            queryCostUsd,
+            pricingVersion: PRICING_VERSION,
+          },
+        })
+        .select("*")
+        .single(),
+    ]);
 
-    await recordStageUsageAndTotals({
-      conversationId: conversationId!,
-      messageId: savedAssistantMsg.id,
-      stages: usageStages,
+    if (userMsgRes.error || !userMsgRes.data) {
+      throw new Error(`Failed to save resume message: ${userMsgRes.error?.message}`);
+    }
+    if (botMsgRes.error || !botMsgRes.data) {
+      throw new Error(`Failed to save job recommendation message: ${botMsgRes.error?.message}`);
+    }
+
+    // Defer usage log rows & L2 keyword cache writes so results reach the user immediately
+    after(async () => {
+      try {
+        await Promise.all([
+          persistKeywordCaches(),
+          insertStageUsageLogs({
+            conversationId: conversation.id,
+            messageId: botMsgRes.data.id,
+            stages: usageStages,
+          }),
+        ]);
+      } catch (bgErr) {
+        console.error("Background resume telemetry error:", bgErr);
+      }
     });
 
-    const { data: updatedConversation } = await supabase
-      .from("conversations")
-      .select("*")
-      .eq("id", conversationId)
-      .single();
-
     return NextResponse.json({
-      conversation: updatedConversation,
-      userMessage: savedUserMsg,
-      assistantMessage: savedAssistantMsg,
+      conversation,
+      userMessage: userMsgRes.data,
+      assistantMessage: botMsgRes.data,
     });
   } catch (err) {
     console.error("Error in POST /api/resume:", err);

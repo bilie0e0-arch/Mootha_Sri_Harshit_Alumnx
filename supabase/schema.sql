@@ -37,9 +37,14 @@ create table if not exists conversations (
   -- Latest effective sentiment for quick dashboard rollups
   final_sentiment text check (final_sentiment in ('happy', 'neutral', 'not_happy')),
   sentiment_source text check (sentiment_source in ('human_provided', 'ai_evaluated')),
+  -- Soft-delete timestamp hides deleted chats from user sidebar while preserving monthly analytics
+  deleted_by_user_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table conversations
+  add column if not exists deleted_by_user_at timestamptz;
 
 create index if not exists idx_conversations_visitor_updated
   on conversations (visitor_id, updated_at desc);

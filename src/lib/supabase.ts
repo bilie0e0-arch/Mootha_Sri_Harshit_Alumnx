@@ -6,7 +6,7 @@
  */
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { StageUsageRecord } from "@/types";
+import type { ConversationRecord, StageUsageRecord } from "@/types";
 
 let cachedSupabase: SupabaseClient | null = null;
 
@@ -32,10 +32,10 @@ export function getSupabaseAdmin(): SupabaseClient {
 }
 
 /**
- * Saves every Gemini stage's token usage and USD cost into llm_usage_logs,
- * and increments the parent conversation's running totals.
+ * Inserts stage-wise token/cost rows into llm_usage_logs (used both directly
+ * and from non-blocking Next.js after() callbacks).
  */
-export async function recordStageUsageAndTotals(params: {
+export async function insertStageUsageLogs(params: {
   conversationId: string;
   messageId: string | null;
   stages: StageUsageRecord[];
@@ -43,7 +43,6 @@ export async function recordStageUsageAndTotals(params: {
   if (params.stages.length === 0) return;
 
   const supabase = getSupabaseAdmin();
-
   const rows = params.stages.map((s) => ({
     conversation_id: params.conversationId,
     message_id: params.messageId,
@@ -55,38 +54,107 @@ export async function recordStageUsageAndTotals(params: {
     latency_ms: s.latencyMs,
   }));
 
-  const { error: logError } = await supabase.from("llm_usage_logs").insert(rows);
-  if (logError) {
-    throw new Error(`Failed to write llm_usage_logs: ${logError.message}`);
+  const { error } = await supabase.from("llm_usage_logs").insert(rows);
+  if (error) {
+    throw new Error(`Failed to write llm_usage_logs: ${error.message}`);
+  }
+}
+
+function isMissingSoftDeleteCol(error: { code?: string; message?: string } | null): boolean {
+  return Boolean(
+    error && (error.code === "42703" || error.message?.includes("deleted_by_user_at"))
+  );
+}
+
+/** Fetches one non-deleted conversation owned by visitorId (handles pre-migration DBs safely). */
+export async function findActiveConversation(
+  conversationId: string,
+  visitorId: string
+): Promise<ConversationRecord | null> {
+  const supabase = getSupabaseAdmin();
+  const res = await supabase
+    .from("conversations")
+    .select("*")
+    .eq("id", conversationId)
+    .eq("visitor_id", visitorId)
+    .is("deleted_by_user_at", null)
+    .maybeSingle();
+
+  if (isMissingSoftDeleteCol(res.error)) {
+    const fallback = await supabase
+      .from("conversations")
+      .select("*")
+      .eq("id", conversationId)
+      .eq("visitor_id", visitorId)
+      .maybeSingle();
+    return (fallback.data as ConversationRecord | null) ?? null;
   }
 
-  // Sum all logs for this conversation so totals are always 100% consistent
-  const { data: allLogs, error: sumError } = await supabase
-    .from("llm_usage_logs")
-    .select("input_tokens, output_tokens, cost_usd")
-    .eq("conversation_id", params.conversationId);
+  return (res.data as ConversationRecord | null) ?? null;
+}
 
-  if (sumError) {
-    throw new Error(`Failed to read usage totals: ${sumError.message}`);
+/** Lists active sidebar conversations owned by visitorId, excluding soft-deleted threads. */
+export async function listActiveConversations(
+  visitorId: string
+): Promise<ConversationRecord[]> {
+  const supabase = getSupabaseAdmin();
+  const res = await supabase
+    .from("conversations")
+    .select("*")
+    .eq("visitor_id", visitorId)
+    .is("deleted_by_user_at", null)
+    .order("updated_at", { ascending: false })
+    .limit(50);
+
+  if (isMissingSoftDeleteCol(res.error)) {
+    const fallback = await supabase
+      .from("conversations")
+      .select("*")
+      .eq("visitor_id", visitorId)
+      .order("updated_at", { ascending: false })
+      .limit(50);
+    if (fallback.error) throw new Error(fallback.error.message);
+    return (fallback.data as ConversationRecord[] | null) ?? [];
   }
 
-  const totalInput = (allLogs ?? []).reduce((acc, r) => acc + (r.input_tokens ?? 0), 0);
-  const totalOutput = (allLogs ?? []).reduce((acc, r) => acc + (r.output_tokens ?? 0), 0);
-  const totalCost = (allLogs ?? []).reduce((acc, r) => acc + Number(r.cost_usd ?? 0), 0);
+  if (res.error) throw new Error(res.error.message);
+  return (res.data as ConversationRecord[] | null) ?? [];
+}
 
-  const { error: updateError } = await supabase
+/** Soft-deletes a conversation, scrubs resume PII, and preserves usage/analytics rows. */
+export async function softDeleteConversation(
+  conversationId: string,
+  visitorId: string
+): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  const updRes = await supabase
     .from("conversations")
     .update({
-      total_input_tokens: totalInput,
-      total_output_tokens: totalOutput,
-      total_cost_usd: Number(totalCost.toFixed(6)),
-      updated_at: new Date().toISOString(),
+      deleted_by_user_at: new Date().toISOString(),
+      active_resume_profile: null,
+      active_entities: [],
     })
-    .eq("id", params.conversationId);
+    .eq("id", conversationId)
+    .eq("visitor_id", visitorId);
 
-  if (updateError) {
-    throw new Error(`Failed to update conversation totals: ${updateError.message}`);
+  if (isMissingSoftDeleteCol(updRes.error)) {
+    const delRes = await supabase
+      .from("conversations")
+      .delete()
+      .eq("id", conversationId)
+      .eq("visitor_id", visitorId);
+    if (delRes.error) throw new Error(delRes.error.message);
+    return;
   }
+
+  if (updRes.error) throw new Error(updRes.error.message);
+
+  // Scrub stored resume attachment metadata while preserving message category and sentiment
+  await supabase
+    .from("messages")
+    .update({ content: "Deleted resume upload", metadata: {} })
+    .eq("conversation_id", conversationId)
+    .eq("message_type", "resume_upload");
 }
 
 /**
