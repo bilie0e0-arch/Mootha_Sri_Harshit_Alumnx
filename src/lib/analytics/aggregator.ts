@@ -39,6 +39,40 @@ function pct(part: number, total: number): number {
   return total > 0 ? Math.round((part / total) * 100) : 0;
 }
 
+const INTENT_TOPIC_RULES: Array<{ test: RegExp; label: string }> = [
+  { test: /^(company_overview|list_offerings|offerings_overview|company_mission)$/, label: "Company & Offerings" },
+  { test: /(pricing|plan_comparison|fee)/, label: "Program Pricing & Fees" },
+  { test: /(curriculum|capstone|demo_day)/, label: "Curriculum & Capstone" },
+  { test: /(schedule|cohort_dates|timing)/, label: "Dates & Daily Schedule" },
+  { test: /mentorship/, label: "Personalised AI Mentorship" },
+  { test: /talent_hunt/, label: "FDE Talent Hunt" },
+  { test: /(resume|job_search|jobs_board)/, label: "Resume & Job Matching" },
+  { test: /(career|fde_role|alumni|job_guarantee)/, label: "Career Guidance & Alumni" },
+  { test: /(founder|contact|project)/, label: "Founder, Projects & Contact" },
+  { test: /(emi|discount|refund|application|enrollment|scholarship|corporate|policy|language|attendance|dummy_trap)/, label: "Policy & Enrollment Gaps" },
+  { test: /^out_of_domain$/, label: "Off-Topic Queries" },
+  { test: /(program_details|program_inquiry|accelerator)/, label: "AI FDE Accelerator" },
+];
+
+const CATEGORY_DEFAULT_TOPIC: Record<QuestionCategory, string> = {
+  "Programs & Courses": "AI FDE Accelerator",
+  "Admission & Cohorts": "Program Pricing & Fees",
+  "Job Opportunities": "Resume & Job Matching",
+  "Career Guidance": "Career Guidance & Alumni",
+  "Others": "Company & Offerings",
+};
+
+/** Maps every query strictly into 1 of 12 fixed canonical topics (zero invented labels). */
+function resolveTopicLabel(rawIntent: unknown, category: QuestionCategory): string {
+  const intent = String(rawIntent ?? "").trim().toLowerCase();
+  if (intent) {
+    for (const rule of INTENT_TOPIC_RULES) {
+      if (rule.test.test(intent)) return rule.label;
+    }
+  }
+  return CATEGORY_DEFAULT_TOPIC[category];
+}
+
 /** Aggregates raw database rows into KPIs, breakdowns, trends, and table rows. */
 export function buildAnalyticsSummary(params: {
   conversations: Array<Record<string, unknown>>;
@@ -156,15 +190,11 @@ export function buildAnalyticsSummary(params: {
   const estimatedCacheSavingsUsd = Number((cacheHitsCount * avgLiveTextCostUsd).toFixed(6));
   const totalRatedResponses = happyCount + neutralCount + notHappyCount;
 
-  // Aggregate daily usage, per-stage latency, and conversation totals inside the window
+  // Aggregate daily usage, per-stage latency, and most-asked substantive questions
   const dailyMap = new Map<string, { date: string; tokens: number; costUsd: number }>();
   const stageMap = new Map<
     string,
     { stage: string; tokens: number; costUsd: number; calls: number; latencySumMs: number }
-  >();
-  const convWindowUsageMap = new Map<
-    string,
-    { tokensIn: number; tokensOut: number; costUsd: number }
   >();
 
   for (const log of logs) {
@@ -179,7 +209,8 @@ export function buildAnalyticsSummary(params: {
     dayEntry.costUsd = Number((dayEntry.costUsd + cost).toFixed(6));
     dailyMap.set(dayKey, dayEntry);
 
-    const stageKey = String(log.stage || "other");
+    const rawStage = String(log.stage || "other");
+    const stageKey = rawStage === "job_reranking" ? "job_explanations" : rawStage;
     const stageEntry = stageMap.get(stageKey) ?? {
       stage: stageKey,
       tokens: 0,
@@ -192,28 +223,47 @@ export function buildAnalyticsSummary(params: {
     stageEntry.calls += 1;
     stageEntry.latencySumMs += latency;
     stageMap.set(stageKey, stageEntry);
-
-    const convId = log.conversation_id ? String(log.conversation_id) : "";
-    if (convId) {
-      const convUsage = convWindowUsageMap.get(convId) ?? {
-        tokensIn: 0,
-        tokensOut: 0,
-        costUsd: 0,
-      };
-      convUsage.tokensIn += inTok;
-      convUsage.tokensOut += outTok;
-      convUsage.costUsd = Number((convUsage.costUsd + cost).toFixed(6));
-      convWindowUsageMap.set(convId, convUsage);
-    }
   }
 
-  const firstUserMsgByConv = new Map<string, string>();
+  // Group substantive user queries by semantic Topic (immune to typos, Hinglish, and phrasing)
+  const topicMap = new Map<
+    string,
+    { topic: string; category: QuestionCategory; count: number; lastAskedAt: string }
+  >();
+  let totalTopicQueries = 0;
+
   for (const m of userMessages) {
-    const cid = String(m.conversation_id);
-    if (!firstUserMsgByConv.has(cid)) {
-      firstUserMsgByConv.set(cid, String(m.content ?? ""));
+    if (m.intent === "greeting" || m.intent === "acknowledgement") continue;
+
+    const category = toSafeCategory(m.question_category);
+    const topic = resolveTopicLabel(m.intent, category);
+    const createdAt = String(m.created_at ?? "");
+    const key = topic;
+    totalTopicQueries += 1;
+
+    const existing = topicMap.get(key);
+    if (existing) {
+      existing.count += 1;
+      if (createdAt > existing.lastAskedAt) existing.lastAskedAt = createdAt;
+    } else {
+      topicMap.set(key, {
+        topic,
+        category,
+        count: 1,
+        lastAskedAt: createdAt,
+      });
     }
   }
+
+  const mostAskedTopics = Array.from(topicMap.values())
+    .map((t) => ({
+      topic: t.topic,
+      category: t.category,
+      count: t.count,
+      sharePct: pct(t.count, totalTopicQueries),
+      lastAskedAt: t.lastAskedAt,
+    }))
+    .sort((a, b) => b.count - a.count || b.lastAskedAt.localeCompare(a.lastAskedAt));
 
   return {
     kpis: {
@@ -256,22 +306,6 @@ export function buildAnalyticsSummary(params: {
         avgLatencyMs: st.calls > 0 ? Math.round(st.latencySumMs / st.calls) : 0,
       }))
       .sort((a, b) => b.costUsd - a.costUsd),
-    recentConversations: conversations.slice(0, 15).map((conv) => {
-      const id = String(conv.id);
-      const windowUsage = convWindowUsageMap.get(id);
-      const isDeletedByUser = Boolean(conv.deleted_by_user_at);
-      return {
-        id,
-        sampleQuestion: isDeletedByUser
-          ? "Deleted by user (metrics retained)"
-          : firstUserMsgByConv.get(id) ?? String(conv.title ?? ""),
-        feedback: (conv.final_sentiment as string | null) ?? null,
-        sentimentSource: (conv.sentiment_source as string | null) ?? null,
-        tokensIn: windowUsage?.tokensIn ?? 0,
-        tokensOut: windowUsage?.tokensOut ?? 0,
-        costUsd: windowUsage?.costUsd ?? 0,
-        updatedAt: String(conv.updated_at ?? ""),
-      };
-    }),
+    mostAskedTopics,
   };
 }

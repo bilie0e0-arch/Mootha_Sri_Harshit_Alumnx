@@ -21,14 +21,14 @@ Alumnx AI Labs needs a web-based AI Assistant that:
 
 ```mermaid
 flowchart TD
-    U["User (Monochrome Chat UI)"] --> AUTH["Auth & RBAC (HttpOnly Signed Cookie, IP+Email Rate Limits)"]
+    U["User (White/Black/Orange Chat UI)"] --> AUTH["Auth & RBAC (HttpOnly Signed Cookie, IP+Email Rate Limits)"]
     ADMIN["Alumnx Admin (/analytics)"] --> AUTH
 
     AUTH -->|"Text Query"| PRE["Context-Free FAQ Cache (L1 Memory + L2 Supabase, Content-Hashed)"]
     PRE -->|"Cache Hit (0 Tokens)"| OUT["SSE Response + Background after() Telemetry"]
     PRE -->|"Cache Miss / Multi-Turn"| C1["Stage 1: Intent, Entities, KB Routing, Small-Talk & Sentiment (Gemini JSON)"]
     C1 -->|"Greeting / Small-Talk (1 Call)"| OUT
-    C1 -->|"KB / Job Question"| C2["Stage 2: Deterministic Intact KB Loader (8 JSON/MD Files)"]
+    C1 -->|"KB / Job Question"| C2["Stage 2: Deterministic Intact KB Loader (9 JSON/MD Files)"]
     C2 --> C3["Stage 3: Live-Streamed Grounded Reply or Safe Abstention (Gemini SSE)"]
     C3 --> C4["Stage 4: Deterministic Output Validation & Rupee/Policy Guard"]
     C4 --> OUT

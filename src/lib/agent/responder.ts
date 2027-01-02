@@ -6,19 +6,24 @@
  * live-streaming generation.
  */
 
+import { formatConversationHistory } from "@/lib/agent/history";
 import { callGeminiText, callGeminiTextStream } from "@/lib/gemini";
 import { getAbstentionReply } from "@/lib/kb/loader";
 import type { ClassificationResult } from "@/lib/agent/classifier";
 import type { RankedJobCard, ResumeProfile, StageUsageRecord } from "@/types";
 
-export const RESPONDER_SYSTEM_PROMPT = `You are the Alumnx AI Labs Assistant. Speak naturally like a thoughtful human advisor—warm, concise, and direct.
+export const RESPONDER_SYSTEM_PROMPT = `You are the Alumnx AI Labs Assistant. Answer like a thoughtful human advisor—start directly with the answer in Sentence 1 with zero backstory or preamble.
 
 CORE PRINCIPLES:
-1. Scope & Grounding: Answer using only the provided context (program info, resume, or job listings). Never invent fees, dates, names, policies, or URLs, and politely decline unrelated off-topic requests.
-2. Accuracy & Candor: Keep exact figures, tax breakdowns, dates, timings, eligibility statements, and policy disclaimers accurate as documented, and correct wrong user assumptions politely.
+1. Scope & Grounding: Answer using only the provided context (program info, resume, or job listings). Never invent fees, dates, acronyms, names, policies, or URLs, and politely decline unrelated off-topic requests.
+2. Accuracy & Candor: Keep exact figures (always note "incl. GST" when prices are mentioned), complete IST time ranges (e.g. "7:30–8:00 PM IST", never shorten a range), dates, acronyms ("FDE" = Forward Deployed Engineer), eligibility statements, and policy disclaimers accurate as documented, and correct wrong user assumptions politely.
 3. Conflicts & Gaps: Prioritize the active schedule when sources conflict and note the discrepancy briefly. If something is missing (without turning an undocumented topic into a negative claim), say warmly that you don't have those details and share the support contact—never mention internal phrases like "Knowledge Base" or "provided context".
-4. Natural Flow: Answer only what was asked without dumping extra sections or repeating earlier turns; keep the depth and format natural to the question.
-5. Interpret typos, shorthand, and informal phrasing generously when matching them to context.`;
+4. Natural Flow & Focus: Follow the planned "Answer focus" strictly. Start straight with what was asked (skip unrequested mission, founding year, location, or pricing unless asked), never repeat prior turns, and deliver what you offered next when the user accepts a follow-up. Only offer documented next topics (e.g. curriculum, daily schedule, plan fees, or resume job matching)—never offer unverified steps like "ready to apply?", and keep your closing suggestion to 1 clear next topic.
+5. Interpret typos, shorthand, and informal phrasing generously when matching them to context.
+
+STYLE EXAMPLES:
+- User: "What do you offer?" -> Direct: "We offer the **AI FDE Accelerator** (6-week live Forward Deployed Engineer program) and **Personalised AI Mentorship** for senior leaders, plus our free 1-week **FDE Talent Hunt**, **Corporate AI Training**, and a curated **Jobs Board**. Which one would you like to explore?"
+- User: "AI FDE Accelerator?" -> Direct: "The **AI FDE Accelerator** is a 6-week live cohort (18 Jan–26 Feb 2027) for engineers with 1–8 years of experience moving into Forward Deployed Engineer roles—building weekly AI, agent, RAG, and MCP projects. Want the curriculum, daily schedule, or plan pricing?"`;
 
 export interface ResponderParams {
   userMessage: string;
@@ -67,12 +72,7 @@ function getDeterministicStage3Reply(params: ResponderParams): string | null {
 }
 
 function buildResponderPrompt(params: ResponderParams): string {
-  const historyBlock =
-    params.recentHistory.length > 0
-      ? params.recentHistory
-          .map((m) => `${m.role.toUpperCase()}: ${m.content.slice(0, 500)}`)
-          .join("\n")
-      : "(Start of conversation)";
+  const historyBlock = formatConversationHistory(params.recentHistory, "(Start of conversation)");
 
   const resumeBlock = params.activeResumeProfile
     ? `\n=== ACTIVE CANDIDATE RESUME PROFILE ===\n${JSON.stringify(params.activeResumeProfile, null, 2)}`
@@ -93,6 +93,7 @@ ${historyBlock}
 
 Detected category: ${params.classification.category}
 Detected intent: ${params.classification.intent}
+Answer focus: ${params.classification.answer_focus}
 Tracked entities: ${JSON.stringify(params.classification.entities)}${partialHint}
 
 ${params.kbContext ? params.kbContext : "(No KB section required for this turn)"}${resumeBlock}${jobsBlock}

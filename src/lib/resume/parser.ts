@@ -26,12 +26,13 @@ const ResumeProfileSchema = z.object({
 
 const EXTRACTION_SYSTEM_PROMPT = `You are a careful resume analyst.
 Extract ONLY facts explicitly present in the candidate's resume. Never invent skills or degrees.
-Only include a skill in "skills" if that exact skill or tool literally appears in the resume—never infer or add unmentioned tools.
+Scan ALL sections—including Skills, Experience bullets, and Projects headers/descriptions—so technologies mentioned in projects or work experience (e.g. Next.js, LangGraph, REST APIs, Supabase, PostgreSQL, pgvector) are never missed.
+Only include a skill in "skills" if that exact skill or tool literally appears somewhere in the resume—never infer or add unmentioned tools.
 Return valid JSON matching:
 {
   "isResume": true if this document is a candidate resume/CV, false if it is an unrelated document (invoice, textbook, blank scan, article, etc.),
   "candidateSummary": "2-sentence factual summary written directly to the candidate in second person ('You are...' / 'You have...'), never third person (or empty string if isResume is false)",
-  "skills": ["list of concrete technical & domain skills"],
+  "skills": ["list of ALL concrete technical tools, frameworks, databases, APIs, cloud tools, and domain skills literally mentioned across Skills, Experience, and Projects"],
   "experienceYears": total full-time professional years as a number (use 0 for students/freshers with only internships or projects, or null only if unclear),
   "targetRoles": ["1 to 3 best-fit job titles like AI Engineer, Data Scientist, Full Stack Developer"],
   "education": ["degrees and institutions mentioned"],

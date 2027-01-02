@@ -102,12 +102,21 @@ const SKILL_ALIASES: Record<string, string[]> = {
   py: ["python"],
   python: ["py"],
   reactjs: ["react", "react.js"],
+  "react.js": ["react", "reactjs"],
   react: ["reactjs", "react.js"],
   nodejs: ["node", "node.js"],
+  "node.js": ["node", "nodejs"],
   node: ["nodejs", "node.js"],
   nextjs: ["next.js", "next"],
-  postgres: ["postgresql"],
+  "next.js": ["nextjs", "next"],
+  "rest api": ["rest apis", "restful api", "restful apis"],
+  "rest apis": ["rest api", "restful api", "restful apis"],
+  "restful apis": ["rest api", "rest apis", "restful api"],
+  "restful api": ["rest api", "rest apis", "restful apis"],
+  postgres: ["postgresql", "pgvector"],
   postgresql: ["postgres"],
+  mongodb: ["mongo"],
+  fastapi: ["fast api"],
   ml: ["machine learning"],
   "machine learning": ["ml"],
   dl: ["deep learning"],
@@ -117,6 +126,8 @@ const SKILL_ALIASES: Record<string, string[]> = {
   nlp: ["natural language processing"],
   llm: ["llms", "large language models"],
   llms: ["llm", "large language models"],
+  "ai agent": ["ai agents"],
+  "ai agents": ["ai agent"],
 };
 
 /** Strips separators so variants like "Next.js" and "nextjs" match reliably. */
@@ -148,26 +159,56 @@ function skillAppearsInText(skill: string, lowerText: string, compactText: strin
   return false;
 }
 
+/** Maps skill aliases (e.g. React / React.js) to one canonical deduplication key. */
+function canonicalSkillKey(skill: string): string {
+  const lower = skill.trim().toLowerCase();
+  if (!lower) return "";
+  const variants = [lower, ...(SKILL_ALIASES[lower] ?? [])]
+    .map(normalizeCompactSkill)
+    .filter(Boolean);
+  return variants.sort()[0] ?? normalizeCompactSkill(lower);
+}
+
+/** Deduplicates matched skills and aliases while preserving first seen casing. */
+function dedupeSkills(skills: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const s of skills) {
+    const key = canonicalSkillKey(s);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
+}
+
 /**
  * Transparent 100-point deterministic scorer:
  * Skills (40%) + Experience (25%) + Role Relevance (20%) + Education (15%).
  */
-function computeWeightedScore(job: RawPortalJob, profile: ResumeProfile): ScoredCandidate {
+function computeWeightedScore(
+  job: RawPortalJob,
+  profile: ResumeProfile,
+  candidateLowerText: string,
+  compactCandidateText: string
+): ScoredCandidate {
   const jobText = `${job.title} ${job.company} ${job.description} ${job.skills.join(" ")}`.toLowerCase();
   const compactJobText = normalizeCompactSkill(jobText);
-  const candidateSkillsJoined = profile.skills.join(" | ").toLowerCase();
-  const compactCandidateSkills = normalizeCompactSkill(candidateSkillsJoined);
 
-  // 1. Skills Match (40 pts)
+  // 1. Skills Match (40 pts) — checks extracted skills + full resume text against job requirements
   const matchedFromProfile = profile.skills.filter((s) =>
     skillAppearsInText(s, jobText, compactJobText)
   );
-  const missingFromJob = job.skills.filter(
-    (req) => !skillAppearsInText(req, candidateSkillsJoined, compactCandidateSkills)
+  const matchedFromJobReq = job.skills.filter((req) =>
+    skillAppearsInText(req, candidateLowerText, compactCandidateText)
+  );
+  const allMatched = dedupeSkills([...matchedFromProfile, ...matchedFromJobReq]);
+  const missingFromJob = dedupeSkills(
+    job.skills.filter((req) => !skillAppearsInText(req, candidateLowerText, compactCandidateText))
   );
 
   const skillDenominator = Math.max(3, Math.min(8, job.skills.length || 5));
-  const skillPoints = Math.min(40, Math.round((matchedFromProfile.length / skillDenominator) * 40));
+  const skillPoints = Math.min(40, Math.round((allMatched.length / skillDenominator) * 40));
 
   // 2. Experience Match (25 pts)
   const exp = scoreExperienceFit(jobText, profile.experienceYears);
@@ -196,7 +237,7 @@ function computeWeightedScore(job: RawPortalJob, profile: ResumeProfile): Scored
   return {
     job,
     matchScore: totalScore,
-    matchedSkills: matchedFromProfile.slice(0, 6),
+    matchedSkills: allMatched.slice(0, 6),
     missingSkills: missingFromJob.slice(0, 4),
     experienceNote: exp.note,
   };
@@ -206,6 +247,7 @@ function computeWeightedScore(job: RawPortalJob, profile: ResumeProfile): Scored
 export async function rankJobsForProfile(params: {
   profile: ResumeProfile;
   rawJobs: RawPortalJob[];
+  resumeSearchText?: string;
   limit?: number;
 }): Promise<{ rankedJobs: RankedJobCard[]; usage: StageUsageRecord | null }> {
   const limit = params.limit ?? 5;
@@ -215,9 +257,20 @@ export async function rankJobsForProfile(params: {
     return { rankedJobs: [], usage: null };
   }
 
+  const candidateLowerText = [
+    params.profile.skills.join(" | "),
+    params.profile.candidateSummary,
+    params.resumeSearchText ?? "",
+  ]
+    .join(" | ")
+    .toLowerCase();
+  const compactCandidateText = normalizeCompactSkill(candidateLowerText);
+
   // Score every candidate deterministically and select the Top N (with consistent tie-breaking)
   const scoredTop = uniqueJobs
-    .map((job) => computeWeightedScore(job, params.profile))
+    .map((job) =>
+      computeWeightedScore(job, params.profile, candidateLowerText, compactCandidateText)
+    )
     .sort(
       (a, b) =>
         b.matchScore - a.matchScore ||
@@ -229,8 +282,9 @@ export async function rankJobsForProfile(params: {
   // Ask Gemini only to write concise, human-friendly match explanations (keeping deterministic scores & URLs)
   try {
     const { data, usage } = await callGeminiJson({
-      stage: "job_reranking",
+      stage: "job_explanations",
       systemInstruction: `You are an AI career advisor writing concise 1-2 sentence explanations for why each pre-scored job fits a candidate.
+Only include "missingSkills" that are genuinely absent from Candidate Skills—never list aliases of skills the candidate already has (e.g. if candidate has React, never list React.js).
 Return valid JSON: { "explanations": [{ "id": "...", "missingSkills": ["..."], "reason": "..." }] }`,
       prompt: `Candidate Summary: ${params.profile.candidateSummary}
 Candidate Skills: ${params.profile.skills.join(", ")}
@@ -256,6 +310,18 @@ ${JSON.stringify(
     const expById = new Map(data.explanations.map((e) => [e.id, e]));
     const cards: RankedJobCard[] = scoredTop.map((s) => {
       const llmNote = expById.get(s.job.id);
+      const rawMissing =
+        llmNote?.missingSkills && llmNote.missingSkills.length > 0
+          ? llmNote.missingSkills
+          : s.missingSkills;
+
+      // Never show any skill gap that already appears in extracted skills, aliases, or resume text
+      const verifiedMissing = dedupeSkills(
+        rawMissing.filter(
+          (gap) => !skillAppearsInText(gap, candidateLowerText, compactCandidateText)
+        )
+      ).slice(0, 4);
+
       return {
         id: s.job.id,
         title: s.job.title,
@@ -264,10 +330,7 @@ ${JSON.stringify(
         url: s.job.url,
         matchScore: s.matchScore,
         matchedSkills: s.matchedSkills,
-        missingSkills:
-          llmNote?.missingSkills && llmNote.missingSkills.length > 0
-            ? llmNote.missingSkills.slice(0, 4)
-            : s.missingSkills,
+        missingSkills: verifiedMissing,
         reason:
           llmNote?.reason ||
           `${s.experienceNote}. Matched skills: ${s.matchedSkills.join(", ") || "core profile"}.`,

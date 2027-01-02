@@ -19,8 +19,8 @@
   - Outcomes you can show (what you build and can explain helps in interviews and on the job).
 
 ## What Alumnx AI Labs Does
-- **Programs:** Flagship **AI FDE Accelerator** (live 6-week program in Standard & Placement Support plans) and **Personalised AI Mentorship** for senior professionals.
-- **FDE Talent Hunt:** Free, solo, one-week challenge to build an AI agent; top performers win a paid internship or personal referral.
+- **Programs:** Flagship **AI FDE Accelerator** (Forward Deployed Engineer — live 6-week program in Standard & Placement Support plans) and **Personalised AI Mentorship** for senior professionals.
+- **FDE Talent Hunt:** Free, solo, one-week Forward Deployed Engineer (FDE) challenge to build an AI agent; top performers win a paid internship or personal referral.
 - **Applied AI Projects:** Builds working AI systems in computer vision, agents, RAG, and automation, bringing real lessons into the classroom.
 - **Corporate AI Training:** Hands-on generative AI and agentic AI workshops for companies (from executive awareness to developer upskilling), onsite in Hyderabad or online, tailored to the team's tools and use cases. *(Note: Specific corporate training pricing is not listed in the Knowledge Base; contact support@alumnx.com for details.)*
 - **Workshops & Events:** Hands-on workshops in Hyderabad and online on RAG, agents, MCP, Claude automations, and spec-driven development (e.g., 4-hour AI workshop for entrepreneurs and business leaders in Hyderabad on 28 Nov 2026).

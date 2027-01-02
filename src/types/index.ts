@@ -33,7 +33,7 @@ export type PipelineStage =
   | "grounded_generation"
   | "policy_validation"
   | "resume_extraction"
-  | "job_reranking"
+  | "job_explanations"
   | "faq_cache_hit";
 
 // Exact token and USD cost record for a single Gemini API call

@@ -31,6 +31,7 @@ export function buildCachedPipelineResult(
       intent: cachedFaq.intent,
       entities: cachedFaq.entities,
       relevant_kb_sections: [],
+      answer_focus: "Answer directly.",
       abstention_mode: "none",
       requires_abstention: false,
       job_keyword_query: null,
@@ -81,6 +82,10 @@ export async function persistChatTurn(params: {
     result.usageStages.reduce((sum, s) => sum + s.costUsd, 0).toFixed(6)
   );
 
+  const nowMs = Date.now();
+  const userCreatedAt = new Date(nowMs).toISOString();
+  const assistantCreatedAt = new Date(nowMs + 1).toISOString();
+
   const [userInsertRes, botInsertRes] = await Promise.all([
     supabase
       .from("messages")
@@ -91,6 +96,7 @@ export async function persistChatTurn(params: {
         message_type: "text",
         question_category: result.classification.category,
         intent: result.classification.intent,
+        created_at: userCreatedAt,
       })
       .select("*")
       .single(),
@@ -104,6 +110,7 @@ export async function persistChatTurn(params: {
         question_category: result.classification.category,
         intent: result.classification.intent,
         ai_sentiment: result.classification.current_turn_ai_sentiment,
+        created_at: assistantCreatedAt,
         metadata: {
           usageStages: result.usageStages,
           queryTokensIn,

@@ -5,7 +5,7 @@
  * Reusable white, black, and orange summary widgets for the Admin Analytics Dashboard:
  *   - Top KPI cards (Conversations, Queries, Tokens, Cost, Cache Efficiency, Happiness)
  *   - Category x Sentiment breakdown & Resume/MCP Job Matcher funnel
- *   - Window-scoped Recent Conversations audit table
+ *   - Most Asked Topics table
  */
 
 import {
@@ -63,23 +63,14 @@ export interface AnalyticsPayload {
     calls: number;
     avgLatencyMs: number;
   }>;
-  recentConversations: Array<{
-    id: string;
-    sampleQuestion: string;
-    feedback: string | null;
-    sentimentSource: string | null;
-    tokensIn: number;
-    tokensOut: number;
-    costUsd: number;
-    updatedAt: string;
+  mostAskedTopics: Array<{
+    topic: string;
+    category: string;
+    count: number;
+    sharePct: number;
+    lastAskedAt: string;
   }>;
 }
-
-const MOOD_DISPLAY: Record<string, string> = {
-  happy: "Happy",
-  neutral: "Neutral",
-  not_happy: "Not happy",
-};
 
 export function KpiCardsGrid({ kpis }: { kpis: AnalyticsPayload["kpis"] }) {
   const avgTokensPerQuery =
@@ -226,17 +217,17 @@ export function CategorySentimentAndResumeGrid({
   );
 }
 
-export function RecentConversationsTable({
-  conversations,
+export function MostAskedTopicsTable({
+  topics,
 }: {
-  conversations: AnalyticsPayload["recentConversations"];
+  topics: AnalyticsPayload["mostAskedTopics"];
 }) {
   return (
     <section className="rounded-xl border border-orange-200/75 bg-white p-5 shadow-2xs">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-zinc-950">Recent Conversations</h2>
+        <h2 className="text-sm font-semibold text-zinc-950">Topic Breakdown</h2>
         <span className="text-[11px] text-zinc-500">
-          Tokens &amp; cost reflect activity inside selected window
+          Mapped across 12 fixed Knowledge Base &amp; workflow topics
         </span>
       </div>
       <div className="mt-3 overflow-x-auto">
@@ -244,48 +235,44 @@ export function RecentConversationsTable({
           <thead>
             <tr className="border-b border-orange-100 text-zinc-500">
               <th className="py-2 pr-3 font-medium">#</th>
-              <th className="py-2 pr-3 font-medium">User Question (Sample)</th>
-              <th className="py-2 pr-3 font-medium">Feedback</th>
-              <th className="py-2 pr-3 font-medium">Sentiment Source</th>
-              <th className="py-2 pr-3 font-medium">Tokens (In / Out)</th>
-              <th className="py-2 font-medium">Cost</th>
+              <th className="py-2 pr-3 font-medium">Topic</th>
+              <th className="py-2 pr-3 font-medium">Category</th>
+              <th className="py-2 pr-3 font-medium">Queries</th>
+              <th className="py-2 pr-3 font-medium">Share</th>
+              <th className="py-2 font-medium">Last Asked</th>
             </tr>
           </thead>
           <tbody>
-            {conversations.length === 0 ? (
+            {topics.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-6 text-center text-zinc-400">
-                  No conversations recorded yet.
+                  No topics recorded yet for this period.
                 </td>
               </tr>
             ) : (
-              conversations.map((c, idx) => (
-                <tr key={c.id} className="border-b border-zinc-100 last:border-none">
+              topics.map((t, idx) => (
+                <tr key={`${t.topic}-${t.category}-${idx}`} className="border-b border-zinc-100 last:border-none">
                   <td className="py-2.5 pr-3 text-zinc-500">{idx + 1}</td>
-                  <td className="max-w-xs truncate py-2.5 pr-3 font-medium text-zinc-950">
-                    {c.sampleQuestion}
-                  </td>
-                  <td className="py-2.5 pr-3 text-zinc-800">
-                    {c.feedback ? MOOD_DISPLAY[c.feedback] ?? c.feedback : "—"}
-                  </td>
+                  <td className="py-2.5 pr-3 font-medium text-zinc-950">{t.topic}</td>
                   <td className="py-2.5 pr-3">
-                    {c.sentimentSource === "human_provided" ? (
-                      <span className="rounded-full bg-orange-600 px-2 py-0.5 text-[10px] font-medium text-white">
-                        Human Provided
-                      </span>
-                    ) : c.sentimentSource === "ai_evaluated" ? (
-                      <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-white">
-                        AI Evaluated
-                      </span>
-                    ) : (
-                      <span className="text-zinc-400">Pending</span>
-                    )}
+                    <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-[10px] font-medium text-orange-800">
+                      {t.category}
+                    </span>
                   </td>
-                  <td className="py-2.5 pr-3 font-mono text-[11px] text-zinc-700">
-                    {c.tokensIn.toLocaleString()} / {c.tokensOut.toLocaleString()}
+                  <td className="py-2.5 pr-3 font-mono text-[11px] font-bold text-zinc-950">
+                    {t.count}
                   </td>
-                  <td className="py-2.5 font-mono text-[11px] font-semibold text-zinc-950">
-                    ${c.costUsd.toFixed(5)}
+                  <td className="py-2.5 pr-3 font-mono text-[11px] text-orange-700">
+                    {t.sharePct}%
+                  </td>
+                  <td className="py-2.5 font-mono text-[11px] text-zinc-600">
+                    {t.lastAskedAt
+                      ? new Date(t.lastAskedAt).toLocaleDateString("en-IN", {
+                          timeZone: "Asia/Kolkata",
+                          month: "short",
+                          day: "numeric",
+                        })
+                      : "—"}
                   </td>
                 </tr>
               ))

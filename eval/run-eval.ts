@@ -66,13 +66,28 @@ async function main() {
 
     // Replay multi-turn conversations turn by turn just like a real user
     for (const turn of testCase.turns) {
-      finalOutput = await runChatPipeline({
-        userMessage: turn,
-        recentHistory: history,
-        activeEntities,
-        activeResumeProfile: null,
-        evaluatePriorSentiment: false,
-      });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          finalOutput = await runChatPipeline({
+            userMessage: turn,
+            recentHistory: history,
+            activeEntities,
+            activeResumeProfile: null,
+            evaluatePriorSentiment: false,
+          });
+          break;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (attempt < 2 && (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED"))) {
+            console.log(`  [rate limit cooldown 42s before retrying ${testCase.id}...]`);
+            await new Promise((r) => setTimeout(r, 42_000));
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      if (!finalOutput) throw new Error(`No pipeline output for ${testCase.id}`);
 
       history.push({ role: "user", content: turn });
       history.push({ role: "assistant", content: finalOutput.replyText });

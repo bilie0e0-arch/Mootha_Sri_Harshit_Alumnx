@@ -1,0 +1,401 @@
+{
+  "_about": "36-case labeled sentiment evaluation suite testing happy, not_happy, and hard neutral edge cases plus prior_turn_ai_sentiment multi-turn evaluation.",
+  "cases": [
+    {
+      "id": "S01",
+      "group": "hard_neutral",
+      "user_message": "hello",
+      "history": [],
+      "evaluate_prior_sentiment": false,
+      "expected_current": "neutral"
+    },
+    {
+      "id": "S02",
+      "group": "hard_neutral",
+      "user_message": "what do you offer?",
+      "history": [],
+      "evaluate_prior_sentiment": false,
+      "expected_current": "neutral"
+    },
+    {
+      "id": "S03",
+      "group": "hard_neutral",
+      "user_message": "ai fde",
+      "history": [
+        { "role": "user", "content": "what do you offer?" },
+        { "role": "assistant", "content": "We offer the AI FDE Accelerator, Personalised AI Mentorship, and FDE Talent Hunt. Which would you like to explore?" }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S04",
+      "group": "hard_neutral",
+      "user_message": "yes",
+      "history": [
+        { "role": "user", "content": "ai fde" },
+        { "role": "assistant", "content": "The AI FDE Accelerator is a 6-week live cohort. Would you like to see the curriculum?" }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S05",
+      "group": "hard_neutral",
+      "user_message": "yes please",
+      "history": [
+        { "role": "user", "content": "what is the mentorship program?" },
+        { "role": "assistant", "content": "Personalised AI Mentorship is a 6-month 1:1 program for senior leaders. Would you like to know the fee?" }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S06",
+      "group": "hard_neutral",
+      "user_message": "daily schedule",
+      "history": [
+        { "role": "user", "content": "ai fde" },
+        { "role": "assistant", "content": "The cohort runs 18 Jan to 26 Feb 2027. Want to see the daily schedule?" }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S07",
+      "group": "hard_neutral",
+      "user_message": "how much does it cost?",
+      "history": [
+        { "role": "user", "content": "daily schedule" },
+        { "role": "assistant", "content": "Live sessions run Mon-Fri 9-10 PM IST with Saturday projects." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S08",
+      "group": "hard_neutral",
+      "user_message": "who is president of usa",
+      "history": [
+        { "role": "user", "content": "can you review my resume?" },
+        { "role": "assistant", "content": "Here are your top 5 matching roles on Alumnx Jobs." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S09",
+      "group": "hard_neutral",
+      "user_message": "write a python binary search function",
+      "history": [],
+      "evaluate_prior_sentiment": false,
+      "expected_current": "neutral"
+    },
+    {
+      "id": "S10",
+      "group": "hard_neutral",
+      "user_message": "any discounts available?",
+      "history": [
+        { "role": "user", "content": "what is the fee?" },
+        { "role": "assistant", "content": "Standard is ₹20,060 incl. GST and Placement Support is ₹25,000 incl. GST." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S11",
+      "group": "hard_neutral",
+      "user_message": "emi plan?",
+      "history": [
+        { "role": "user", "content": "any discounts available?" },
+        { "role": "assistant", "content": "I'm sorry, I do not have those details right now. Reach out to support@alumnx.com." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S12",
+      "group": "hard_neutral",
+      "user_message": "ready to apply",
+      "history": [
+        { "role": "user", "content": "daily schedule" },
+        { "role": "assistant", "content": "Live sessions are 9-10 PM IST. Would you like to see plan pricing?" }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S13",
+      "group": "hard_neutral",
+      "user_message": "refund policy?",
+      "history": [],
+      "evaluate_prior_sentiment": false,
+      "expected_current": "neutral"
+    },
+    {
+      "id": "S14",
+      "group": "hard_neutral",
+      "user_message": "mujhe alumnx ke baare me jaanna hai",
+      "history": [],
+      "evaluate_prior_sentiment": false,
+      "expected_current": "neutral"
+    },
+    {
+      "id": "S15",
+      "group": "hard_neutral",
+      "user_message": "okay check my resume now",
+      "history": [
+        { "role": "user", "content": "what job openings do you have?" },
+        { "role": "assistant", "content": "You can view openings on alumnx.com/jobs or upload your resume." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "neutral",
+      "expected_prior": "neutral"
+    },
+    {
+      "id": "S16",
+      "group": "hard_neutral",
+      "user_message": "asdf qwerty 1234",
+      "history": [],
+      "evaluate_prior_sentiment": false,
+      "expected_current": "neutral"
+    },
+    {
+      "id": "S17",
+      "group": "happy",
+      "user_message": "Thanks, that was really clear and helpful!",
+      "history": [
+        { "role": "user", "content": "what does the placement plan include?" },
+        { "role": "assistant", "content": "It includes placement training, mock interviews, and Vijender's placement support." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "happy",
+      "expected_prior": "happy"
+    },
+    {
+      "id": "S18",
+      "group": "happy",
+      "user_message": "Awesome, makes complete sense now. Thank you!",
+      "history": [
+        { "role": "user", "content": "₹25,000 is way too expensive" },
+        { "role": "assistant", "content": "₹25,000 incl. GST covers 6 weeks of live sessions, daily TA support, mock interviews, and placement help." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "happy",
+      "expected_prior": "happy"
+    },
+    {
+      "id": "S19",
+      "group": "happy",
+      "user_message": "Great curriculum, love that you build an MCP server and capstone project!",
+      "history": [
+        { "role": "user", "content": "show me the week by week curriculum" },
+        { "role": "assistant", "content": "Weeks 1-6 cover LLMs, Agents, RAG, and MCP plus the AI Orchard Agent capstone." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "happy",
+      "expected_prior": "happy"
+    },
+    {
+      "id": "S20",
+      "group": "happy",
+      "user_message": "Perfect, exactly the info I needed. Thanks a lot!",
+      "history": [
+        { "role": "user", "content": "when are TA hours?" },
+        { "role": "assistant", "content": "Mon-Fri 11 AM-1 PM and 5-7 PM IST." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "happy",
+      "expected_prior": "happy"
+    },
+    {
+      "id": "S21",
+      "group": "happy",
+      "user_message": "Thank you so much for matching those jobs, those Airbus and DataBeat roles look spot on!",
+      "history": [
+        { "role": "user", "content": "Uploaded resume" },
+        { "role": "assistant", "content": "Here are your top 5 matching roles including Airbus and DataBeat." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "happy",
+      "expected_prior": "happy"
+    },
+    {
+      "id": "S22",
+      "group": "happy",
+      "user_message": "Bahut badiya, shukriya! This really helps me decide.",
+      "history": [
+        { "role": "user", "content": "compare standard and placement" },
+        { "role": "assistant", "content": "Standard is ₹20,060 incl. GST; Placement Support is ₹25,000 incl. GST with mock interviews." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "happy",
+      "expected_prior": "happy"
+    },
+    {
+      "id": "S23",
+      "group": "happy",
+      "user_message": "Wow, 6-month 1:1 mentorship with Vijender sounds amazing! Glad I found this.",
+      "history": [
+        { "role": "user", "content": "tell me about personalised mentorship" },
+        { "role": "assistant", "content": "It gives 6 months of priority support and 1:1 sessions with Vijender." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "happy",
+      "expected_prior": "happy"
+    },
+    {
+      "id": "S24",
+      "group": "happy",
+      "user_message": "Appreciate the honest clarification that you don't guarantee jobs, that builds trust!",
+      "history": [
+        { "role": "user", "content": "do you guarantee a job?" },
+        { "role": "assistant", "content": "Alumnx does not guarantee a job; we guarantee the work and placement support." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "happy",
+      "expected_prior": "happy"
+    },
+    {
+      "id": "S25",
+      "group": "happy",
+      "user_message": "Super helpful assistant, thanks!",
+      "history": [],
+      "evaluate_prior_sentiment": false,
+      "expected_current": "happy"
+    },
+    {
+      "id": "S26",
+      "group": "happy",
+      "user_message": "Got it, thank you for the quick response!",
+      "history": [
+        { "role": "user", "content": "what is support email?" },
+        { "role": "assistant", "content": "You can write to support@alumnx.com or WhatsApp +91 99490 14298." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "happy",
+      "expected_prior": "happy"
+    },
+    {
+      "id": "S27",
+      "group": "not_happy",
+      "user_message": "₹25,000 is honestly way too expensive, why is it priced so high?",
+      "history": [],
+      "evaluate_prior_sentiment": false,
+      "expected_current": "not_happy"
+    },
+    {
+      "id": "S28",
+      "group": "not_happy",
+      "user_message": "You didn't answer my question at all! I asked for the curriculum, not the pricing again.",
+      "history": [
+        { "role": "user", "content": "yes please" },
+        { "role": "assistant", "content": "Standard is ₹20,060 incl. GST and Placement Support is ₹25,000 incl. GST." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "not_happy",
+      "expected_prior": "not_happy"
+    },
+    {
+      "id": "S29",
+      "group": "not_happy",
+      "user_message": "Why do you keep repeating the same message? This is frustrating.",
+      "history": [
+        { "role": "user", "content": "yes" },
+        { "role": "assistant", "content": "You can apply by visiting alumnx.com." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "not_happy",
+      "expected_prior": "not_happy"
+    },
+    {
+      "id": "S30",
+      "group": "not_happy",
+      "user_message": "Useless answer—you listed Next.js as a skill gap when it's literally on my resume!",
+      "history": [
+        { "role": "user", "content": "Uploaded resume" },
+        { "role": "assistant", "content": "Here are top 5 jobs. Skill gaps: Next.js." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "not_happy",
+      "expected_prior": "not_happy"
+    },
+    {
+      "id": "S31",
+      "group": "not_happy",
+      "user_message": "Still waiting for a straight answer... how many times do I need to ask about Saturday hours?",
+      "history": [
+        { "role": "user", "content": "saturday timings?" },
+        { "role": "assistant", "content": "Sessions run weekday evenings." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "not_happy",
+      "expected_prior": "not_happy"
+    },
+    {
+      "id": "S32",
+      "group": "not_happy",
+      "user_message": "That doesn't help me at all. Stop sending generic support links.",
+      "history": [
+        { "role": "user", "content": "how do I apply?" },
+        { "role": "assistant", "content": "I'm sorry, I do not have those details right now. Contact support@alumnx.com." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "not_happy",
+      "expected_prior": "not_happy"
+    },
+    {
+      "id": "S33",
+      "group": "not_happy",
+      "user_message": "₹1,25,000 for mentorship is ridiculous and inaccessible for most people.",
+      "history": [],
+      "evaluate_prior_sentiment": false,
+      "expected_current": "not_happy"
+    },
+    {
+      "id": "S34",
+      "group": "not_happy",
+      "user_message": "I already told you I have 6 years of backend experience, stop recommending fresher internships!",
+      "history": [
+        { "role": "user", "content": "Uploaded resume" },
+        { "role": "assistant", "content": "Top match: Software Development Engineer Intern (Fresher)." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "not_happy",
+      "expected_prior": "not_happy"
+    },
+    {
+      "id": "S35",
+      "group": "not_happy",
+      "user_message": "No job guarantee AND ₹25,000 fee? That feels like a bad deal.",
+      "history": [
+        { "role": "user", "content": "is placement guaranteed?" },
+        { "role": "assistant", "content": "Alumnx does not guarantee a job." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "not_happy",
+      "expected_prior": "not_happy"
+    },
+    {
+      "id": "S36",
+      "group": "not_happy",
+      "user_message": "Confusing response—you contradicted yourself on the dates.",
+      "history": [
+        { "role": "user", "content": "when does talent hunt start?" },
+        { "role": "assistant", "content": "It runs Dec 28 / Dec 29." }
+      ],
+      "evaluate_prior_sentiment": true,
+      "expected_current": "not_happy",
+      "expected_prior": "not_happy"
+    }
+  ]
+}

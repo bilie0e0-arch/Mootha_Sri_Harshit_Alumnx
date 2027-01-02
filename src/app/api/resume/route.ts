@@ -108,6 +108,7 @@ export async function POST(req: Request) {
     const { rankedJobs, usage: rankUsage } = await rankJobsForProfile({
       profile,
       rawJobs,
+      resumeSearchText,
       limit: 5,
     });
     if (rankUsage) {
@@ -168,7 +169,11 @@ export async function POST(req: Request) {
       conversation = created as ConversationRecord;
     }
 
-    // Persist both chat bubbles in parallel
+    const nowMs = Date.now();
+    const userCreatedAt = new Date(nowMs).toISOString();
+    const assistantCreatedAt = new Date(nowMs + 1).toISOString();
+
+    // Persist both chat bubbles in parallel (1ms offset guarantees user -> assistant order)
     const [userMsgRes, botMsgRes] = await Promise.all([
       supabase
         .from("messages")
@@ -179,6 +184,7 @@ export async function POST(req: Request) {
           message_type: "resume_upload",
           question_category: "Job Opportunities",
           intent: "resume_upload",
+          created_at: userCreatedAt,
           metadata: {
             fileName: file.name,
             fileSizeBytes: file.size,
@@ -196,6 +202,7 @@ export async function POST(req: Request) {
           question_category: "Job Opportunities",
           intent: "resume_job_recommendations",
           ai_sentiment: "neutral",
+          created_at: assistantCreatedAt,
           metadata: {
             jobs: rankedJobs,
             resumeProfile: profile,

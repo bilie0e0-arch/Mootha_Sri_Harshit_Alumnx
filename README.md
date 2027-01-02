@@ -62,27 +62,30 @@ See [docs/architecture.md](docs/architecture.md) for the full Mermaid flowchart 
 │   ├── dataset.json                # 45-case primary evaluation suite
 │   ├── holdout.json                # 25-case holdout suite
 │   ├── real-world-cases.json       # 36-case real-world stress suite
-│   └── run-eval.ts                 # Automated CLI evaluation runner
+│   ├── sentiment-cases.json        # 36-case sentiment evaluation suite
+│   ├── run-eval.ts                 # Automated CLI evaluation runner
+│   └── run-sentiment-eval.ts       # Sentiment confusion-matrix runner
 ├── supabase/schema.sql             # 6 PostgreSQL tables (app_users, conversations, messages, llm_usage_logs, rate_limits, cache_entries)
 ├── src/
 │   ├── app/
-│   │   ├── page.tsx                # Monochrome chat UI (/)
-│   │   ├── analytics/page.tsx      # Admin Analytics Dashboard (/analytics)
+│   │   ├── page.tsx                # White, black & orange chat UI (/) with server admin redirect
+│   │   ├── analytics/page.tsx      # Admin Monthly Analytics & Topic Breakdown (/analytics)
 │   │   └── api/                    # /api/auth/*, /api/chat, /api/resume, /api/feedback, /api/conversations, /api/analytics
-│   ├── components/                 # Modular auth, chat, and analytics UI components
-│   ├── data/kb/                    # Typed JSON & Section Markdown Knowledge Base
+│   ├── components/                 # Modular auth, chat (ChatComposer, ChatEmptyState), and analytics (AnalyticsCharts, AnalyticsWidgets) components
+│   ├── data/kb/                    # 9 structured JSON & Section Markdown Knowledge Base files (including offerings.md)
 │   ├── lib/
-│   │   ├── agent/                  # Stage 1 classifier, Stage 3 responder, pipeline
+│   │   ├── agent/                  # Stage 1 classifier (with answer_focus), Stage 3 responder, history helper & pipeline
+│   │   ├── analytics/              # Monthly window & 12-topic aggregation (aggregator.ts)
 │   │   ├── kb/                     # Stage 2 loader & Stage 4 policy validator
-│   │   ├── mcp/                    # Safe Alumnx MCP client (post_job blocked)
-│   │   ├── resume/                 # PDF/DOCX parser & deterministic job ranker
+│   │   ├── mcp/                    # Safe Alumnx MCP client (post_job blocked) & jobNormalizer.ts
+│   │   ├── resume/                 # PDF/DOCX parser & deterministic job ranker (job_explanations)
 │   │   ├── auth.ts                 # scrypt hashing, HMAC cookies & IP extraction
 │   │   ├── cache.ts                # Content-hashed L1+L2 cache
 │   │   ├── chatPersistence.ts      # Message persistence & background telemetry
 │   │   ├── chatStreamClient.ts     # Client SSE stream reader
 │   │   ├── gemini.ts               # Gemini SDK wrapper + per-attempt cost accounting
 │   │   ├── pricing.ts              # USD cost calculator (PRICING_VERSION)
-│   │   └── supabase.ts             # HTTPS Supabase client, usage logger & rate limiters
+│   │   └── supabase.ts             # HTTPS Supabase client, soft-delete, usage logger & rate limiters
 │   └── types/index.ts              # Shared TypeScript definitions
 └── .env.example                    # Template for required environment variables
 ```
@@ -101,6 +104,7 @@ See [docs/architecture.md](docs/architecture.md) for the full Mermaid flowchart 
    ```bash
    npm run eval
    npm run eval:holdout
+   npm run eval:sentiment
    npx tsx eval/stress-test.ts
    ```
 5. **Start the development server:**
@@ -114,5 +118,16 @@ See [docs/architecture.md](docs/architecture.md) for the full Mermaid flowchart 
 ## 6. Security & Privacy Rules Followed
 * All API keys, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, and `ALUMNX_MCP_URL` live strictly in server environment variables.
 * `post_job` is blocked at the MCP allowlist boundary.
-* Uploaded resumes are validated by magic bytes (`%PDF` / `PK` `.docx`) and size (`<= 4 MB`), parsed in memory without storing raw files, and deleted when users delete a chat (`DELETE /api/conversations`).
+* Uploaded resumes are validated by magic bytes (`%PDF` / `PK` `.docx`) and size (`<= 4 MB`), parsed in memory without storing raw files, and scrubbed via soft-delete when users delete a chat (`DELETE /api/conversations`) while preserving monthly aggregate analytics.
 * Auth routes enforce both IP and email rate limits; AI routes enforce per-user (`40/hr`) and global daily (`600/day`) caps.
+
+---
+
+## 7. Test Login Credentials (For Evaluators)
+
+- **Standard User (`user` role — Chat & Resume Job Matching):**
+  - Email: `user@gmail.com`
+  - Password: `password123`
+- **Admin (`admin` role — Monthly Analytics Dashboard `/analytics` & Chat via `Open Chat`):**
+  - Email: `admin@alumnx.com`
+  - Password: `AlumnxAdmin`

@@ -19,7 +19,7 @@ import {
 import {
   CategorySentimentAndResumeGrid,
   KpiCardsGrid,
-  RecentConversationsTable,
+  MostAskedTopicsTable,
   type AnalyticsPayload,
 } from "@/components/analytics/AnalyticsWidgets";
 
@@ -304,7 +304,7 @@ export function AnalyticsDashboardView() {
               stageBreakdown={data.stageBreakdown}
             />
 
-            <RecentConversationsTable conversations={data.recentConversations} />
+            <MostAskedTopicsTable topics={data.mostAskedTopics} />
           </div>
         ) : null}
       </main>

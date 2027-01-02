@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export type KbSectionKey =
+  | "offerings"
   | "programs"
   | "curriculum"
   | "founder_company"
@@ -19,6 +20,7 @@ export type KbSectionKey =
   | "policies";
 
 const SECTION_FILES: Record<KbSectionKey, string> = {
+  offerings: "offerings.md",
   programs: "programs.json",
   curriculum: "curriculum.md",
   founder_company: "founder_company.md",
